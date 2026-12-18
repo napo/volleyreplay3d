@@ -2,13 +2,19 @@
 
 Takes a match video filmed by a single fixed camera and rebuilds every rally as a 3D scene. You can play it, slow it down, look at it from any side, and compare it with the original footage side by side.
 
-**Demo:** open `docs/index.html`, or publish the `docs/` folder with GitHub Pages. It shows the first set of one match, 41 rallies. The page interface is in Italian.
+**Demo:** open https://napo.github.io/volleyreplay3d/
 
-The idea comes from Blake Harkness, who rebuilt a single rally in 3D: https://www.harknessai.nz/volleyball. This repository extends the idea to a whole set and provides the code and tools to repeat it.
+It shows the first set of one match, 41 rallies. The page interface is in Italian.
+
+The idea comes from Blake Harkness, who rebuilt a single rally in 3D: https://www.harknessai.nz/volleyball. 
+
+This repository extends the idea to a whole set and provides the code and tools to repeat it.
 
 ## What you get, and what you do not
 
-Every value on the page is marked as **observed** (detected in the frames) or **estimated** (reconstructed). In the demo:
+Every value on the page is marked as **observed** (detected in the frames) or **estimated** (reconstructed). 
+
+In the demo:
 
 | Item | Result in the demo |
 |---|---|
