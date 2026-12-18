@@ -1,0 +1,23 @@
+{
+ "width": 1280,
+ "height": 720,
+ "f": 865.0896,
+ "k1": -0.330887,
+ "k2": 0.135009,
+ "rvec": [
+  -0.518218,
+  1.78447,
+  1.91722
+ ],
+ "tvec": [
+  -0.01652,
+  -0.73777,
+  -17.35364
+ ],
+ "net_height": 2.24,
+ "view": "side",
+ "rms_px": 1.54,
+ "model": "con k1 e k2",
+ "convention": "x cresce allontanandosi dalla camera, y cresce verso destra nell'immagine, z verso l'alto; rete a y=0",
+ "note": "Calibrazione della demo: fatta prima che esistesse tools/calibra.html, adattando le righe del pavimento (pallavolo e basket) nell'immagine di sfondo. Lo strumento ritrova la stessa camera."
+}

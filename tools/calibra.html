@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calibra la camera</title>
+<style>
+:root{--bg:#0d1320;--panel:#141c2c;--panel2:#1b2538;--line:#2a3650;--ink:#e8edf6;--mute:#93a0b8;--acc:#ffd23f;--ok:#4fd08a;--warn:#f0a44b;--bad:#e2536a;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+button.pri{background:var(--acc);color:#1a1400;border-color:var(--acc);font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100%}
+#left{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-width:0}
+#top{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+#top h1{font-size:17px;margin:0 8px 0 0}
+#stage{overflow:auto;background:#05080f;position:relative}
+#cv{display:block;width:100%;cursor:crosshair}
+#empty{padding:40px 24px;color:var(--mute);max-width:62ch}
+#status{padding:9px 14px;background:var(--panel);border-top:1px solid var(--line);display:flex;gap:18px;flex-wrap:wrap;align-items:center}
+#status b{font-size:16px}
+#side{background:var(--panel);border-left:1px solid var(--line);overflow-y:auto;padding:12px}
+h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:14px 0 6px}
+h2:first-child{margin-top:0}
+#loupe{width:100%;aspect-ratio:1.6;background:#000;border:1px solid var(--line);border-radius:6px;display:block}
+#map{width:100%;background:var(--panel2);border-radius:6px;display:block}
+.pt{display:grid;grid-template-columns:26px 1fr auto;gap:6px;align-items:center;width:100%;text-align:left;border:1px solid transparent;background:none;border-radius:5px;padding:4px 6px}
+.pt:hover{background:var(--panel2)}
+.pt[aria-current="true"]{border-color:var(--acc);background:var(--panel2)}
+.pt .n{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--line);font-size:11.5px;font-weight:600}
+.pt.done .n{background:var(--ok);color:#06210f}
+.pt .r{font-size:12px;color:var(--mute)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0}
+label{color:var(--mute)}
+input[type=number]{width:74px;background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:4px 6px}
+select{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:4px 6px}
+textarea{width:100%;height:120px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;padding:8px}
+p.h{color:var(--mute);font-size:12.5px;margin:6px 0}
+@media (max-width:900px){#app{grid-template-columns:1fr;height:auto}#side{border-left:0;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="left">
+    <div id="top">
+      <h1>Calibra la camera</h1>
+      <label>Fotogramma o video <input id="file" type="file" accept="image/*,video/*"></label>
+      <span id="vctl" hidden><label>secondo <input id="vt" type="number" min="0" step="0.5" value="10"></label> <button id="vgo">Usa questo fotogramma</button></span>
+      <label>Punti salvati <input id="load" type="file" accept=".json,application/json"></label>
+    </div>
+    <div id="stage">
+      <div id="empty">
+        <p><b>Come si usa.</b> Carica un fotogramma del video (o il video stesso: scegli un istante in cui le righe sono libere da giocatrici).</p>
+        <p>Scegli un punto dall'elenco a destra e clicca dove si trova nell'immagine. Dopo ogni clic lo strumento passa al punto successivo. I punti che non vedi saltali. Puoi trascinare un punto per correggerlo, o spostarlo con le frecce.</p>
+        <p>Servono almeno 4 punti a terra e 6 in tutto; i punti sulla rete fissano la focale. Con 8 o più punti viene stimata anche la deformazione dell'obiettivo. Quando il calcolo riesce, il campo viene ridisegnato sopra l'immagine: se le righe combaciano, salva <code>calib.json</code>.</p>
+      </div>
+      <canvas id="cv" hidden></canvas>
+    </div>
+    <div id="status"><span id="msg">Nessuna immagine caricata.</span></div>
+  </div>
+  <aside id="side">
+    <h2>Lente</h2>
+    <canvas id="loupe" width="320" height="200"></canvas>
+    <h2>Impostazioni</h2>
+    <div class="row"><label for="view">La camera è</label><select id="view"><option value="side">di lato al campo</option><option value="end">dietro una linea di fondo</option></select></div>
+    <div class="row"><label for="neth">Altezza rete</label><select id="neth"><option value="2.24">2,24 m (femminile)</option><option value="2.43">2,43 m (maschile)</option><option value="2.15">2,15 m (U14 F)</option><option value="2.35">2,35 m (U16 M)</option></select></div>
+    <div class="row"><label><input type="checkbox" id="basket"> Mostra anche i punti del campo da basket (FIBA, centrato sul campo da pallavolo)</label></div>
+    <h2>Schema dei punti (camera in basso)</h2>
+    <svg id="map" viewBox="0 0 320 190"></svg>
+    <h2>Punti</h2>
+    <div id="list"></div>
+    <div class="row"><button id="del">Togli il punto selezionato</button><button id="clear">Togli tutti</button></div>
+    <h2>Risultato</h2>
+    <div class="row"><button class="pri" id="save" disabled>Scarica calib.json</button><button id="copy" disabled>Copia</button></div>
+    <textarea id="out" readonly aria-label="Contenuto di calib.json"></textarea>
+    <p class="h">Controlla sempre a occhio che il campo ridisegnato combaci. Un errore medio sotto 2 px con punti ben distribuiti è buono; sopra 4 px ricontrolla i clic o la misura della rete.</p>
+  </aside>
+</div>
+<script src="calib-solver.js"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), g = cv.getContext('2d'), lp = $('loupe'), lg = lp.getContext('2d');
+const S = { img: null, W: 0, H: 0, pts: {}, sel: null, res: null, mouse: null, drag: null, vid: null };
+// catalogo: x cresce allontanandosi dalla camera, y cresce verso destra nell'immagine
+function catalogue() {
+  const h = +$('neth').value, side = $('view').value === 'side';
+  const nearFar = (x) => (x < 0 ? (side ? 'vicina' : 'destra') : (side ? 'lontana' : 'sinistra')), lr = (y) => (y < 0 ? (side ? 'sinistro' : 'vicino') : (side ? 'destro' : 'lontano'));
+  const c = [];
+  for (const x of [-4.5, 4.5]) for (const y of [-9, 9]) c.push({ id: `ang_${x}_${y}`, w: [x, y, 0], name: `Angolo: laterale ${nearFar(x)}, fondo ${lr(y)}` });
+  for (const x of [-4.5, 4.5]) for (const y of [-3, 3]) c.push({ id: `tre_${x}_${y}`, w: [x, y, 0], name: `Linea dei 3 m × laterale ${nearFar(x)}, campo ${lr(y)}` });
+  for (const x of [-4.5, 4.5]) c.push({ id: `cen_${x}`, w: [x, 0, 0], name: `Linea centrale × laterale ${nearFar(x)}` });
+  for (const x of [-4.5, 4.5]) c.push({ id: `rete_alto_${x}`, w: [x, 0, h], name: `Rete, bordo alto all'antenna ${nearFar(x)}` });
+  for (const x of [-4.5, 4.5]) c.push({ id: `rete_basso_${x}`, w: [x, 0, h - 1], name: `Rete, bordo basso all'antenna ${nearFar(x)}` });
+  if ($('basket').checked) {
+    for (const [x, y] of [[0, -1.8], [0, 1.8], [-1.8, 0], [1.8, 0]]) c.push({ id: `bk_cerchio_${x}_${y}`, w: [x, y, 0], name: `Basket: cerchio centrale, estremo ${x ? nearFar(x) : lr(y)}` });
+    for (const x of [-2.45, 2.45]) for (const y of [-8.2, 8.2]) c.push({ id: `bk_area_${x}_${y}`, w: [x, y, 0], name: `Basket: angolo area sulla linea di tiro libero, ${nearFar(x)} ${lr(y)}` });
+    for (const x of [-7.5, 7.5]) c.push({ id: `bk_meta_${x}`, w: [x, 0, 0], name: `Basket: linea di metà campo × laterale ${nearFar(x)}` });
+    for (const x of [-7.5, 7.5]) for (const y of [-14, 14]) c.push({ id: `bk_ang_${x}_${y}`, w: [x, y, 0], name: `Basket: angolo ${nearFar(x)} ${lr(y)}` });
+  }
+  return c;
+}
+let CAT = catalogue();
+function mapXY(w) { // schema con la camera in basso
+  const side = $('view').value === 'side';
+  const sx = side ? w[1] : -w[0], sy = side ? w[0] : w[1]; // schermo: destra, su (metri)
+  const k = side ? 9.2 : 5.4; return [160 + sx * k, 95 - sy * k - w[2] * 3];
+}
+function drawMap() {
+  const side = $('view').value === 'side', P = (x, y) => mapXY([x, y, 0]).join(',');
+  let s = `<polygon points="${P(-4.5, -9)} ${P(-4.5, 9)} ${P(4.5, 9)} ${P(4.5, -9)}" fill="#24406e" stroke="#e8edf6" stroke-width="1.2"/>`;
+  for (const y of [-3, 0, 3]) s += `<polyline points="${P(-4.5, y)} ${P(4.5, y)}" stroke="#e8edf6" stroke-width="${y ? .8 : 2}" fill="none"/>`;
+  CAT.forEach((c, i) => { const [x, y] = mapXY(c.w), done = !!S.pts[c.id], cur = S.sel === c.id;
+    s += `<g data-id="${c.id}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${cur ? 8 : 6.5}" fill="${done ? '#4fd08a' : '#2a3650'}" stroke="${cur ? '#ffd23f' : '#0d1320'}" stroke-width="${cur ? 2 : 1}"/><text x="${x}" y="${y + 3.2}" text-anchor="middle" font-size="8" font-weight="600" fill="${done ? '#06210f' : '#e8edf6'}">${i + 1}</text></g>`; });
+  s += `<text x="160" y="186" text-anchor="middle" font-size="9" fill="#93a0b8">▲ camera ${side ? 'di lato' : 'dietro il fondo'}</text>`;
+  $('map').innerHTML = s;
+}
+$('map').addEventListener('click', (e) => { const el = e.target.closest('[data-id]'); if (el) select(el.dataset.id); });
+function drawList() {
+  $('list').innerHTML = CAT.map((c, i) => { const done = !!S.pts[c.id]; let r = ''; if (S.res && done) { const k = S.res.ids.indexOf(c.id); if (k >= 0) r = S.res.residual[k].toFixed(1).replace('.', ',') + ' px'; }
+    return `<button class="pt ${done ? 'done' : ''}" data-id="${c.id}" aria-current="${S.sel === c.id}"><span class="n">${i + 1}</span><span>${c.name}</span><span class="r">${r}</span></button>`; }).join('');
+}
+$('list').addEventListener('click', (e) => { const b = e.target.closest('.pt'); if (b) select(b.dataset.id); });
+function select(id) { S.sel = id; drawMap(); drawList(); draw(); }
+function nextFree() { const i = CAT.findIndex((c) => c.id === S.sel); for (let k = 1; k <= CAT.length; k++) { const c = CAT[(i + k) % CAT.length]; if (!S.pts[c.id]) return c.id; } return S.sel; }
+
+function setImage(src, w, h) { S.img = src; S.W = w; S.H = h; cv.width = w; cv.height = h; cv.hidden = false; $('empty').hidden = true; if (!S.sel) S.sel = CAT[0].id; solve(); }
+$('file').addEventListener('change', (e) => { const f = e.target.files[0]; if (!f) return; const url = URL.createObjectURL(f);
+  if (f.type.startsWith('video')) { const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.src = url; S.vid = v; $('vctl').hidden = false;
+    v.addEventListener('loadedmetadata', () => { $('vt').max = Math.floor(v.duration); v.currentTime = Math.min(+$('vt').value, v.duration - 0.1); });
+    v.addEventListener('seeked', () => { const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); setImage(c, c.width, c.height); });
+  } else { $('vctl').hidden = true; const im = new Image(); im.onload = () => setImage(im, im.naturalWidth, im.naturalHeight); im.src = url; } });
+$('vgo').addEventListener('click', () => { if (S.vid) S.vid.currentTime = Math.min(+$('vt').value, S.vid.duration - 0.1); });
+$('load').addEventListener('change', async (e) => { const f = e.target.files[0]; if (!f) return; try { const j = JSON.parse(await f.text());
+    if (j.net_height) $('neth').value = String(j.net_height); if (j.view) $('view').value = j.view; if ((j.points || []).some((p) => p.id.startsWith('bk_'))) $('basket').checked = true;
+    CAT = catalogue(); S.pts = {}; for (const p of j.points || []) S.pts[p.id] = p.image.slice(); solve(); } catch (err) { $('msg').textContent = 'File non leggibile: deve essere un calib.json creato da questo strumento.'; } });
+for (const id of ['view', 'neth', 'basket']) $(id).addEventListener('change', () => { CAT = catalogue(); if (!CAT.some((c) => c.id === S.sel)) S.sel = CAT[0].id; solve(); });
+
+function toImg(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * S.W, (e.clientY - r.top) / r.height * S.H]; }
+cv.addEventListener('pointerdown', (e) => { if (!S.img) return; const m = toImg(e), k = S.W / cv.getBoundingClientRect().width; let hit = null, best = 10 * k;
+  for (const id in S.pts) { const d = Math.hypot(S.pts[id][0] - m[0], S.pts[id][1] - m[1]); if (d < best) { best = d; hit = id; } }
+  if (hit) { S.sel = hit; S.drag = hit; } else if (S.sel) { S.pts[S.sel] = m; S.drag = S.sel; }
+  cv.setPointerCapture(e.pointerId); solve(); });
+cv.addEventListener('pointermove', (e) => { S.mouse = toImg(e); if (S.drag) { S.pts[S.drag] = S.mouse.slice(); solve(true); } else drawLoupe(); });
+cv.addEventListener('pointerup', () => { if (S.drag) { const was = S.drag; S.drag = null; if (was === S.sel) S.sel = nextFree(); solve(); } });
+addEventListener('keydown', (e) => { if (!S.sel || !S.pts[S.sel] || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; const d = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, -0.5], ArrowDown: [0, 0.5] }[e.key]; if (!d) return; e.preventDefault(); S.pts[S.sel][0] += d[0]; S.pts[S.sel][1] += d[1]; S.mouse = S.pts[S.sel].slice(); solve(); });
+$('del').addEventListener('click', () => { if (S.sel) { delete S.pts[S.sel]; solve(); } });
+$('clear').addEventListener('click', () => { S.pts = {}; S.sel = CAT[0].id; solve(); });
+
+function solve(light) {
+  const pts = CAT.filter((c) => S.pts[c.id]).map((c) => ({ id: c.id, world: c.w, image: S.pts[c.id] }));
+  S.res = null; let msg = '';
+  if (!S.img) msg = 'Nessuna immagine caricata.';
+  else { const ng = pts.filter((p) => p.world[2] === 0).length;
+    if (ng < 4 || pts.length < 6) msg = `Punti: ${pts.length} (a terra ${ng}). Ne servono almeno 6, di cui 4 a terra.`;
+    else try { const r = CalibSolver.calibrate(pts, S.W, S.H); r.ids = pts.map((p) => p.id); r.pts = pts; S.res = r;
+      const q = r.rms < 2 ? 'ok' : r.rms < 4 ? 'warn' : 'bad', C = r.camera.map((x) => x.toFixed(1).replace('.', ','));
+      msg = `Errore medio <b style="color:var(--${q})">${r.rms.toFixed(2).replace('.', ',')} px</b> su ${pts.length} punti · ${r.model} · focale ${Math.round(r.params.f)} px · camera a ${C[2]} m da terra (x ${C[0]}, y ${C[1]})`;
+      if (!pts.some((p) => p.world[2] > 0)) msg += ' · <span style="color:var(--warn)">nessun punto in altezza: aggiungi la rete per fissare meglio la focale</span>';
+    } catch (err) { msg = `<span style="color:var(--bad)">${err.message}</span>`; } }
+  $('msg').innerHTML = msg; $('save').disabled = $('copy').disabled = !S.res;
+  $('out').value = S.res ? JSON.stringify(output(), null, 1) : '';
+  draw(); if (!light) { drawMap(); drawList(); }
+}
+function output() { const p = S.res.params, r = (x) => +x.toFixed(6);
+  return { width: S.W, height: S.H, f: r(p.f), k1: r(p.k1), k2: r(p.k2), rvec: p.rvec.map(r), tvec: p.tvec.map(r), net_height: +$('neth').value, view: $('view').value, rms_px: +S.res.rms.toFixed(3), model: S.res.model, camera_position: S.res.camera.map((x) => +x.toFixed(3)),
+    convention: 'x cresce allontanandosi dalla camera, y cresce verso destra nell\'immagine, z verso l\'alto; rete a y=0', points: S.res.pts.map((q) => ({ id: q.id, world: q.world, image: q.image.map((x) => +x.toFixed(2)) })) }; }
+$('save').addEventListener('click', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([$('out').value], { type: 'application/json' })); a.download = 'calib.json'; a.click(); });
+$('copy').addEventListener('click', () => { navigator.clipboard.writeText($('out').value).then(() => { $('copy').textContent = 'Copiato'; setTimeout(() => { $('copy').textContent = 'Copia'; }, 1200); }).catch(() => { $('out').select(); }); });
+
+function poly(p, A, B, n, col, lw) { g.beginPath(); for (let i = 0; i <= n; i++) { const t = i / n, u = CalibSolver.project(p, [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t]); i ? g.lineTo(u[0], u[1]) : g.moveTo(u[0], u[1]); } g.strokeStyle = col; g.lineWidth = lw; g.stroke(); }
+function draw() {
+  if (!S.img) return; g.drawImage(S.img, 0, 0, S.W, S.H); const k = S.W / (cv.getBoundingClientRect().width || S.W);
+  if (S.res) { const p = S.res.params, h = +$('neth').value, c = 'rgba(255,60,90,.9)', lw = 1.4 * k;
+    for (const y of [-9, -3, 0, 3, 9]) poly(p, [-4.5, y, 0], [4.5, y, 0], 24, c, lw);
+    for (const x of [-4.5, 4.5]) poly(p, [x, -9, 0], [x, 9, 0], 48, c, lw);
+    for (const z of [h, h - 1]) poly(p, [-4.5, 0, z], [4.5, 0, z], 24, 'rgba(80,255,140,.9)', lw);
+    for (const x of [-4.5, 4.5]) poly(p, [x, 0, h - 1], [x, 0, h], 2, 'rgba(80,255,140,.9)', lw); }
+  CAT.forEach((c, i) => { const q = S.pts[c.id]; if (!q) return; const cur = c.id === S.sel;
+    if (S.res) { const u = CalibSolver.project(S.res.params, c.w); g.beginPath(); g.moveTo(q[0], q[1]); g.lineTo(u[0], u[1]); g.strokeStyle = '#ffd23f'; g.lineWidth = 1.5 * k; g.stroke(); }
+    g.beginPath(); g.arc(q[0], q[1], (cur ? 7 : 5) * k, 0, 7); g.strokeStyle = cur ? '#ffd23f' : '#4fd08a'; g.lineWidth = 2 * k; g.stroke();
+    g.beginPath(); g.moveTo(q[0] - 3 * k, q[1]); g.lineTo(q[0] + 3 * k, q[1]); g.moveTo(q[0], q[1] - 3 * k); g.lineTo(q[0], q[1] + 3 * k); g.stroke();
+    g.font = `600 ${12 * k}px system-ui`; g.fillStyle = '#0d1320'; g.fillText(i + 1, q[0] + 9 * k + k, q[1] - 6 * k + k); g.fillStyle = cur ? '#ffd23f' : '#4fd08a'; g.fillText(i + 1, q[0] + 9 * k, q[1] - 6 * k); });
+  drawLoupe();
+}
+function drawLoupe() { lg.fillStyle = '#000'; lg.fillRect(0, 0, lp.width, lp.height); if (!S.img || !S.mouse) return; const z = 6, w = lp.width / z, h = lp.height / z;
+  lg.imageSmoothingEnabled = false; lg.drawImage(cv, S.mouse[0] - w / 2, S.mouse[1] - h / 2, w, h, 0, 0, lp.width, lp.height);
+  lg.strokeStyle = 'rgba(255,210,63,.9)'; lg.lineWidth = 1; lg.beginPath(); lg.moveTo(lp.width / 2, 0); lg.lineTo(lp.width / 2, lp.height); lg.moveTo(0, lp.height / 2); lg.lineTo(lp.width, lp.height / 2); lg.stroke(); }
+addEventListener('resize', draw);
+drawMap(); drawList();
+</script>
+</body>
+</html>
