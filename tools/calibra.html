@@ -86,7 +86,7 @@ p.h{color:var(--mute);font-size:12.5px;margin:6px 0}
 const $ = (id) => document.getElementById(id);
 const cv = $('cv'), g = cv.getContext('2d'), lp = $('loupe'), lg = lp.getContext('2d');
 const S = { img: null, W: 0, H: 0, pts: {}, sel: null, res: null, mouse: null, drag: null, vid: null };
-// catalogo: x cresce allontanandosi dalla camera, y cresce verso destra nell'immagine
+// catalogue: x grows away from the camera, y grows to the right in the image
 function catalogue() {
   const h = +$('neth').value, side = $('view').value === 'side';
   const nearFar = (x) => (x < 0 ? (side ? 'vicina' : 'destra') : (side ? 'lontana' : 'sinistra')), lr = (y) => (y < 0 ? (side ? 'sinistro' : 'vicino') : (side ? 'destro' : 'lontano'));
@@ -105,9 +105,9 @@ function catalogue() {
   return c;
 }
 let CAT = catalogue();
-function mapXY(w) { // schema con la camera in basso
+function mapXY(w) { // diagram with the camera at the bottom
   const side = $('view').value === 'side';
-  const sx = side ? w[1] : -w[0], sy = side ? w[0] : w[1]; // schermo: destra, su (metri)
+  const sx = side ? w[1] : -w[0], sy = side ? w[0] : w[1]; // screen: right, up (metres)
   const k = side ? 9.2 : 5.4; return [160 + sx * k, 95 - sy * k - w[2] * 3];
 }
 function drawMap() {

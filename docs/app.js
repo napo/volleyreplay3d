@@ -4,6 +4,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // ---------- data ----------
 const D = await (await fetch('./data.json')).json();
+// confirmed jersey numbers, when numeri.json sits next to data.json;
+// without it the jersey shows the label digit, declared as such in the UI
+const NUMBERS = await fetch('./numeri.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+function confirmedNumber(rallyIndex, label) {
+  const id = NUMBERS?.assignments?.[rallyIndex]?.[label];
+  const identity = NUMBERS?.identities?.find((x) => x.id === id);
+  return identity?.number ?? null;
+}
 const FPS = D.meta.fps, PHZ = D.meta.phz, NET = D.meta.net;
 const $ = (id) => document.getElementById(id);
 const TEAM = { R: { name: 'Rosso', css: 'var(--red)', hex: 0xe2536a }, B: { name: 'Blu', css: 'var(--blue)', hex: 0x5b9bff } };
@@ -313,7 +321,7 @@ function limb(len, r, mat) { const m = new THREE.Mesh(new THREE.CapsuleGeometry(
 function hashOf(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967295; }
 const SKINS = [0xf0c8a8, 0xe8bc98, 0xe3b48f, 0xd8a888, 0xc68e63];
 const HAIRS = [0x241812, 0x2a1c12, 0x3a2a20, 0x4a3220, 0x18181c, 0x6a4a2a];
-function makeFigure(team, label) {
+function makeFigure(team, label, displayNumber) {
   const h1 = hashOf(label), h2 = hashOf(label + 'x'), h3 = hashOf(label + 'y');
   const jerseyTex = canvasTex(256, 256, (g, w, h) => {
     g.fillStyle = team === 'R' ? '#7a1622' : '#16265c'; g.fillRect(0, 0, w, h);
@@ -345,8 +353,10 @@ function makeFigure(team, label) {
   if (h3 < 0.72) { const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.16, 4, 6), hair); tail.position.set(0, -0.04, -0.13); tail.rotation.x = 0.55; head.add(tail); }
   else if (h3 < 0.92) { const bun = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), hair); bun.position.set(0, 0.09, -0.07); head.add(bun); }
   if (h2 > 0.72) { const band = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.016, 6, 20), trim); band.rotation.x = Math.PI / 2 - 0.3; band.position.y = 0.035; head.add(band); }
-  // jersey number, front and back: the label digit, since real numbers are not read from the video
-  const numTex = canvasTex(96, 96, (g) => { g.clearRect(0, 0, 96, 96); g.fillStyle = team === 'R' ? '#f5e9e4' : '#e8f0ff'; g.font = '700 64px "Barlow Condensed", Arial Narrow, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label.slice(1), 48, 52); });
+  // jersey number, front and back: the confirmed number from numeri.json when
+  // there is one, otherwise the label digit (real numbers are not read from video)
+  const shown = displayNumber ?? label.slice(1);
+  const numTex = canvasTex(96, 96, (g) => { g.clearRect(0, 0, 96, 96); g.fillStyle = team === 'R' ? '#f5e9e4' : '#e8f0ff'; g.font = `700 ${String(shown).length > 1 ? 52 : 64}px "Barlow Condensed", Arial Narrow, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(shown), 48, 52); });
   const numMat = new THREE.MeshStandardMaterial({ map: numTex, transparent: true, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -1 });
   numMat.envMapIntensity = 0.38; mats.push(numMat);
   const numBack = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), numMat); numBack.position.set(0, 0.3, -0.1); numBack.rotation.y = Math.PI; torso.add(numBack);
@@ -469,7 +479,7 @@ function loadRally(i, keepTime) {
   RL.pl.forEach((p) => { if (!p.ph) { // run-cycle phase integrated from distance, with a stride that lengthens with speed: feet stop sliding
       p.ph = [0]; for (let k = 1; k < p.x.length; k++) { const d = Math.hypot(p.x[k] - p.x[k - 1], p.y[k] - p.y[k - 1]);
         const cycle = Math.min(2.25, Math.max(0.95, 0.95 + 0.34 * d * PHZ)); p.ph.push(p.ph[k - 1] + d / cycle * Math.PI * 2); } }
-    figs.push(makeFigure(p.team, p.id)); });
+    figs.push(makeFigure(p.team, p.id, confirmedNumber(i, p.id))); });
   RL.evBy = RL.pl.map((_, k) => RL.ev.filter((e) => e.pl === k));
   // contact markers
   marks.clear(); RL.ev.forEach((e) => { if (e.kind === 'lost') return; const r = new THREE.Mesh(new THREE.TorusGeometry(0.2, e.obs ? 0.022 : 0.012, 6, 24), new THREE.MeshBasicMaterial({ color: TEAM[e.team].hex, transparent: true, opacity: e.obs ? 0.95 : 0.6 })); W2T(e.x, e.y, e.z, r.position); r.userData.t = e.t; marks.add(r); });

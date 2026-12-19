@@ -36,4 +36,4 @@ for i,gr in enumerate(cands):
         ims.append(cv2.resize(im,None,fx=.375,fy=.375,interpolation=cv2.INTER_AREA))
     row=np.hstack(ims); cv2.putText(row,f"{i}  {t0:.0f}-{t1:.0f} s  "+''.join(x['tag'] for x in gr),(4,16),0,.55,(0,255,255),2); rows.append(row)
 for s in range(0,len(rows),8): cv2.imwrite(cfg.w(f'candidati_{s//8:02d}.jpg'),np.vstack(rows[s:s+8]),[cv2.IMWRITE_JPEG_QUALITY,88])
-print(len(cands),'candidati ->',cfg.w('candidati.csv'),'e',cfg.w('candidati_NN.jpg'))
+print(len(cands),'candidates ->',cfg.w('candidati.csv'),'and',cfg.w('candidati_NN.jpg'))

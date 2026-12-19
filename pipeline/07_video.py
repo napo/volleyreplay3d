@@ -14,4 +14,4 @@ for i,(a,b) in enumerate(W):
 for k,L in enumerate(lists):
     txt=os.path.join(seg,f'c{k}.txt'); open(txt,'w').write(''.join(f"file '{p}'\n" for p in L)); dst=os.path.join(cfg.OUT,f'rallies{k+1}.mp4')
     subprocess.run(['ffmpeg','-v','error','-y','-f','concat','-safe','0','-i',txt,'-c','copy','-movflags','+faststart',dst],check=True)
-    print(dst,len(L),'scambi',round(os.path.getsize(dst)/1e6,1),'MB')
+    print(dst,len(L),'rallies',round(os.path.getsize(dst)/1e6,1),'MB')

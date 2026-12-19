@@ -12,4 +12,4 @@ for a in range(0,N,1500):
     fl=bt.flights(res,iso,max(0,a-90),min(N,a+1500+90))
     out+=[f for f in fl if a<=f['f0']<a+1500]
     print(a,len(out),time.time()-t0,flush=True)
-pickle.dump(out,open(cfg.w('flights.pkl'),'wb')); print(len(out),'voli ->',cfg.w('flights.pkl'))
+pickle.dump(out,open(cfg.w('flights.pkl'),'wb')); print(len(out),'flights ->',cfg.w('flights.pkl'))

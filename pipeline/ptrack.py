@@ -17,7 +17,7 @@ def dets_ground(bx,cols):
     near=np.abs(g[:,1])<0.9
     team=np.where(near,np.where(rb>12,0,1),team)
     # coach (black shirt, stands outside near sideline x<-4.8,y>1) : drop detections outside left sideline unless clearly player-coloured
-    for z in cfg.EXCLUDE:   # persone che non giocano: zona a terra, opzionalmente solo se vestite di scuro
+    for z in cfg.EXCLUDE:   # non-players: ground zone, optionally only if dressed in dark colours
         inz=(g[:,0]>z.get('xmin',-99))&(g[:,0]<z.get('xmax',99))&(g[:,1]>z.get('ymin',-99))&(g[:,1]<z.get('ymax',99))
         if z.get('dark_only'): inz&=cols.max(1)<95
         ok&=~inz

@@ -40,7 +40,7 @@ for ri in range(len(R)):
     out.append(dict(t0=round(d['t0'],2),dur=round(dur,3),vt=round(vt,3),vf=vf,server=d['server'],winner=d['winner'],score=sc,before=be,reason=d['reason'],pl=pl,ball=dict(p=bp,s=s),ev=ev,q=q,rms=[None if f['rms'] is None else round(f['rms'],1) for f in d['flights']]))
     vt+=dur
     print(ri,round(time.time()-t0),len(pl),len(ev),q,flush=True)
-C=cam.C; tgt=C-10*cam.R[2]   # con la convenzione degli assi usata, la scena sta a profondita' negativa
+C=cam.C; tgt=C-10*cam.R[2]   # with the axis convention in use, the scene sits at negative depth
 net=float(_c.get('net_height',2.24)); tn=cfg.TEAMS
 fin=out[-1]['score'] if out else [0,0]; tot=len(R)+len(MISSING)
 notes=[
@@ -58,4 +58,4 @@ videos=[f'rallies{k+1}.mp4' for k in range(NP)]
 meta=dict(title=cfg.C.get('title','Replay 3D'),fps=30,phz=10,net=net,videos=videos,teams=tn,cam=dict(pos=[round(float(v),3) for v in C],tgt=[round(float(v),3) for v in tgt],fov=round(float(2*np.degrees(np.arctan(H/2/cam.f))),2)),notes=notes,missing=missing)
 os.makedirs(cfg.OUT,exist_ok=True)
 json.dump(dict(meta=meta,rallies=out),open(os.path.join(cfg.OUT,'data.json'),'w',encoding='utf-8'),separators=(',',':'),ensure_ascii=False)
-print('scambi',len(out),'-> ',os.path.join(cfg.OUT,'data.json'))
+print('rallies',len(out),'-> ',os.path.join(cfg.OUT,'data.json'))

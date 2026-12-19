@@ -1,0 +1,16 @@
+[package]
+name = "volleyreplay3d-core"
+version = "0.1.0"
+edition = "2021"
+description = "Geometry and ball-flight physics core for VolleyReplay3D (native + WebAssembly)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Browser bindings; build with wasm-pack: wasm-pack build --features wasm
+wasm = ["dep:wasm-bindgen"]
+
+[dependencies]
+wasm-bindgen = { version = "0.2", optional = true }

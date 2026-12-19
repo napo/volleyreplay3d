@@ -1,0 +1,60 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "height": 800,
+        "title": "VolleyReplay3D",
+        "width": 1280
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Sports",
+    "shortDescription": "3D replay of a volleyball set from one fixed camera",
+    "longDescription": "VolleyReplay3D rebuilds a volleyball set in 3D from one fixed camera: calibration, rally marking, jersey-number confirmation, processing state machine and 3D replay in one local-first app for web and desktop. Desktop processing drives the Python pipeline in a partite/<name>/ match folder.",
+    "linux": {
+      "deb": {
+        "depends": [
+          "python3",
+          "ffmpeg"
+        ]
+      },
+      "rpm": {
+        "depends": [
+          "python3",
+          "ffmpeg"
+        ]
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "identifier": "it.napo.volleyreplay3d",
+  "productName": "VolleyReplay3D",
+  "version": "0.1.0"
+}

@@ -45,7 +45,7 @@ Limits to know before you start:
 
 ## Steps
 
-Each match has a folder in `partite/` with three files: `config.json`, `calib.json`, `rallies.csv`. Copy `partite/demo` as a template. Run the scripts **from the match folder**. For a new match, follow the step-by-step checklist in [`NUOVA_PARTITA.md`](NUOVA_PARTITA.md) (in Italian).
+Each match has a folder in `partite/` with three files: `config.json`, `calib.json`, `rallies.csv`. Copy `partite/demo` as a template. Run the scripts **from the match folder**. For a new match, follow the step-by-step checklist in [`NEW_MATCH.md`](NEW_MATCH.md).
 
 ```
 cd partite/my_match
@@ -146,6 +146,8 @@ Commit the two `.mp4` files in `docs/` as normal files (about 30 MB each). Do no
 1. One React interface: calibrate, mark, review in 3D.
 2. A Tauri shell that runs the analysis on the user's computer.
 3. Computation core in Rust, also as WebAssembly for the browser.
+
+The design for the unified Tauri + web app is in [`APP.md`](APP.md): one React interface, web for the click steps and the replay, desktop for the full pipeline, Rust/WASM core last.
 
 ## Credits and licences
 

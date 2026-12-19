@@ -3,7 +3,7 @@ import sys,subprocess,numpy as np,pickle,time,cv2
 import cfg
 from det import detect, TILES; from rallies import windows
 from geom import W,H
-STEP=5; print('riquadri del rilevatore:',TILES,flush=True)
+STEP=5; print('detector tiles:',TILES,flush=True)
 out={};t0=time.time()
 for ri,(a,b) in enumerate(windows()):
     p=subprocess.Popen(['ffmpeg','-v','error','-ss',cfg.ss(a),'-t',f'{b-a:.3f}','-i',cfg.VIDEO,'-vf','fps=30','-f','rawvideo','-pix_fmt','bgr24','-'],stdout=subprocess.PIPE,bufsize=W*H*3*2)
