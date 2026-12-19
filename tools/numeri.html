@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Numeri di divisa — conferma a click</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; font:15px/1.45 system-ui,sans-serif; background:#14171c; color:#e8ebf0; }
+  header { padding:14px 18px 8px; }
+  h1 { font-size:20px; margin:0 0 6px; }
+  p.hint { margin:4px 0; color:#aab3c0; max-width:980px; }
+  .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; padding:10px 18px;
+         background:#1b1f26; border-block:1px solid #2a303b; position:sticky; top:0; z-index:5; }
+  .bar label { color:#aab3c0; font-size:13px; }
+  button, select, input[type=number], input[type=text] {
+    background:#242a34; color:#e8ebf0; border:1px solid #39424f; border-radius:6px;
+    padding:6px 10px; font:inherit; font-size:14px; }
+  button:hover { background:#2d3542; }
+  button.primary { background:#2456a6; border-color:#2f6bd0; }
+  #status { color:#ffd479; font-size:13px; }
+  main { padding:14px 18px 40px; }
+  #cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:14px; }
+  .card { background:#1b1f26; border:1px solid #2a303b; border-radius:10px; padding:10px; }
+  .card.R { border-top:4px solid #c33; } .card.B { border-top:4px solid #36c; }
+  .card h2 { margin:0 0 8px; font-size:17px; display:flex; justify-content:space-between; }
+  .card h2 .done { color:#7dd87d; font-size:13px; }
+  .crops { display:flex; gap:6px; }
+  .crops figure { margin:0; flex:1; }
+  .crops img { width:100%; height:230px; object-fit:cover; border-radius:6px; background:#0d0f12; }
+  .crops figcaption { font-size:11px; color:#8b95a5; text-align:center; }
+  .row { display:flex; gap:6px; margin-top:8px; align-items:center; }
+  .row select { flex:1; min-width:0; }
+  .row input[type=number] { width:64px; }
+  .row input[type=text] { flex:1; min-width:0; }
+  .suggest { font-size:12px; color:#ffd479; min-height:16px; margin-top:4px; }
+  video { display:none; }
+  #summary { margin:0 0 12px; color:#aab3c0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Numeri di divisa — conferma a click</h1>
+  <p class="hint">Il riconoscimento automatico dei numeri, a questa risoluzione, non è
+  affidabile: qui lo confermi tu una volta per giocatrice. Carica <b>data.json</b>,
+  <b>calib.json</b> e i <b>video degli scambi</b> (rallies1.mp4, rallies2.mp4…),
+  scegli uno scambio e genera i ritagli migliori per ogni etichetta. Scrivi numero
+  (e nome, se vuoi): nasce una “identità”. Negli scambi successivi l'interfaccia
+  suggerisce l'identità più somigliante per colori di capelli, maglia e gambe:
+  controlla i ritagli e conferma. Alla fine scarica <b>numeri.json</b>.</p>
+</header>
+<div class="bar">
+  <label>data.json <input type="file" id="fdata" accept=".json"></label>
+  <label>calib.json <input type="file" id="fcalib" accept=".json"></label>
+  <label>video scambi <input type="file" id="fvideos" accept="video/*" multiple></label>
+  <button id="prev">‹ Scambio</button>
+  <select id="rally"></select>
+  <button id="next">Scambio ›</button>
+  <button id="gen" class="primary">Genera ritagli</button>
+  <button id="confirmall">Conferma suggerimenti</button>
+  <button id="export">Scarica numeri.json</button>
+  <label>importa <input type="file" id="fimport" accept=".json"></label>
+  <span id="status"></span>
+</div>
+<main>
+  <p id="summary">Nessun dato caricato.</p>
+  <div id="cards"></div>
+</main>
+<video id="vid" muted playsinline preload="auto"></video>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let D = null, CAL = null, videos = {};   // filename -> object URL
+let identities = [];                     // {id,team,number,name,feats:[[...]]}
+let assignments = {};                    // rallyIndex -> {label: identityId}
+let crops = {};                          // label -> [{url,feat,t}]
+let nextId = 1;
+
+try {
+  const saved = JSON.parse(localStorage.getItem('vr3d-numeri') || 'null');
+  if (saved) { identities = saved.identities || []; assignments = saved.assignments || {}; nextId = saved.nextId || 1; }
+} catch (e) { /* fresh start */ }
+function save() {
+  try { localStorage.setItem('vr3d-numeri', JSON.stringify({ identities, assignments, nextId })); } catch (e) {}
+}
+function status(msg) { $('status').textContent = msg; }
+
+/* ---------- camera projection (same convention as pipeline/geom.py) ---------- */
+function rodrigues(rv) {
+  const th = Math.hypot(...rv), k = rv.map(v => v / th);
+  const K = [[0,-k[2],k[1]],[k[2],0,-k[0]],[-k[1],k[0],0]];
+  const s = Math.sin(th), c = 1 - Math.cos(th);
+  return [0,1,2].map(i => [0,1,2].map(j =>
+    (i===j?1:0) + s*K[i][j] + c*(K[i][0]*K[0][j]+K[i][1]*K[1][j]+K[i][2]*K[2][j])));
+}
+let R = null;
+function proj(x, y, z) {
+  const t = CAL.tvec;
+  const px = R[0][0]*x + R[0][1]*y + R[0][2]*z + t[0];
+  const py = R[1][0]*x + R[1][1]*y + R[1][2]*z + t[1];
+  const pz = R[2][0]*x + R[2][1]*y + R[2][2]*z + t[2];
+  const xn = px / pz, yn = py / pz, r2 = xn*xn + yn*yn;
+  const s = 1 + CAL.k1*r2 + CAL.k2*r2*r2;
+  return [CAL.width/2 + CAL.f*xn*s, CAL.height/2 + CAL.f*yn*s];
+}
+
+/* ---------- best moments per label ---------- */
+function bestMoments(rally) {
+  const phz = D.meta.phz, players = rally.pl, n = players[0].x.length, out = {};
+  players.forEach((p, pi) => {
+    const cands = [];
+    for (let i = 2; i < n - 2; i++) {
+      if (p.o[i] !== '1') continue;
+      const x = p.x[i], y = p.y[i];
+      const speed = Math.hypot(p.x[i+2]-p.x[i-2], p.y[i+2]-p.y[i-2]) * phz / 4;
+      const feet = proj(x, y, 0), head = proj(x, y, 1.75);
+      const h = Math.abs(feet[1] - head[1]);
+      let iso = 999;
+      players.forEach((q, pj) => {
+        if (pj === pi) return;
+        const qq = proj(q.x[i], q.y[i], 0.9);
+        iso = Math.min(iso, Math.hypot(qq[0]-(feet[0]+head[0])/2, qq[1]-(feet[1]+head[1])/2));
+      });
+      cands.push({ score: h - 25*speed + Math.min(iso,120)*0.25, i, x, y, h });
+    }
+    cands.sort((a, b) => b.score - a.score);
+    const picks = [];
+    for (const c of cands) {
+      if (picks.every(q => Math.abs(c.i - q.i) > 15)) picks.push(c);
+      if (picks.length === 3) break;
+    }
+    out[p.id] = picks;
+  });
+  return out;
+}
+
+/* ---------- appearance feature from a crop canvas ---------- */
+function feature(canvas) {
+  const ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+  const bands = [[0.04,0.20],[0.24,0.46],[0.54,0.78]];   // hair, torso, legs
+  const feat = [];
+  for (const [a,b] of bands) {
+    const img = ctx.getImageData(Math.floor(w*0.3), Math.floor(h*a),
+                                 Math.max(1,Math.floor(w*0.4)), Math.max(1,Math.floor(h*(b-a))));
+    let r=0,g=0,bl=0,cnt=0;
+    for (let i = 0; i < img.data.length; i += 16) { r+=img.data[i]; g+=img.data[i+1]; bl+=img.data[i+2]; cnt++; }
+    feat.push(r/cnt/255, g/cnt/255, bl/cnt/255);
+  }
+  return feat;
+}
+function dist(a, b) { return Math.sqrt(a.reduce((s,v,i) => s + (v-b[i])**2, 0)); }
+function suggest(team, feat) {
+  let best = null;
+  for (const idn of identities) {
+    if (idn.team !== team || !idn.feats.length) continue;
+    const d = Math.min(...idn.feats.map(f => dist(f, feat)));
+    if (!best || d < best.d) best = { idn, d };
+  }
+  return best;
+}
+
+/* ---------- crop generation ---------- */
+function seekTo(vid, t) {
+  return new Promise(res => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; vid.removeEventListener('seeked', finish); res(); } };
+    vid.addEventListener('seeked', finish);
+    vid.currentTime = t;
+    setTimeout(finish, 2500);   // never hang the UI on a stubborn seek
+  });
+}
+async function generate() {
+  if (!D || !CAL) { status('Carica prima data.json e calib.json.'); return; }
+  const ri = +$('rally').value, rally = D.rallies[ri];
+  const fname = (D.meta.videos || [])[rally.vf || 0];
+  const url = videos[fname] || Object.values(videos)[rally.vf || 0];
+  if (!url) { status('Manca il video ' + (fname || '') + ' per questo scambio.'); return; }
+  const vid = $('vid');
+  if (vid.src !== url) { vid.src = url; await new Promise(r => { vid.onloadedmetadata = r; setTimeout(r, 3000); }); }
+  status('Genero i ritagli dello scambio ' + (ri+1) + '…');
+  const picks = bestMoments(rally);
+  const byTime = new Map();
+  for (const [label, ps] of Object.entries(picks))
+    for (const p of ps) {
+      const t = Math.round((rally.vt + p.i / D.meta.phz) * 100) / 100;
+      if (!byTime.has(t)) byTime.set(t, []);
+      byTime.get(t).push({ label, p });
+    }
+  crops = {};
+  const scaleX = vid.videoWidth / CAL.width, scaleY = vid.videoHeight / CAL.height;
+  for (const [t, items] of [...byTime.entries()].sort((a,b) => a[0]-b[0])) {
+    await seekTo(vid, t);
+    for (const { label, p } of items) {
+      const feet = proj(p.x, p.y, 0), head = proj(p.x, p.y, 1.85);
+      const cx = (feet[0]+head[0])/2 * scaleX, top = head[1]*scaleY - 6, bot = feet[1]*scaleY + 4;
+      const w = Math.max(34, (bot-top) * 0.55);
+      const canvas = document.createElement('canvas');
+      canvas.width = 150; canvas.height = 260;
+      canvas.getContext('2d').drawImage(vid, cx-w/2, top, w, bot-top, 0, 0, 150, 260);
+      (crops[label] = crops[label] || []).push(
+        { url: canvas.toDataURL('image/jpeg', 0.85), feat: feature(canvas), t: p.i / D.meta.phz });
+    }
+  }
+  status('Ritagli pronti: scambio ' + (ri+1) + '.');
+  render();
+}
+
+/* ---------- rendering ---------- */
+function identityLabel(idn) {
+  return (idn.number ? '#' + idn.number : 'senza numero') + (idn.name ? ' ' + idn.name : '') + ' (' + idn.team + ')';
+}
+function render() {
+  const ri = +($('rally').value || 0);
+  const done = Object.keys(assignments).length;
+  const assignedHere = assignments[ri] ? Object.keys(assignments[ri]).length : 0;
+  $('summary').textContent = D
+    ? `Scambio ${ri+1} di ${D.rallies.length} · identità create: ${identities.length} · ` +
+      `scambi con assegnazioni: ${done} · etichette assegnate qui: ${assignedHere}`
+    : 'Nessun dato caricato.';
+  const box = $('cards'); box.innerHTML = '';
+  if (!D) return;
+  // one suggestion per identity per rally: keep only the closest label,
+  // and only when the appearance distance is small enough to mean something
+  const sugByLabel = {};
+  for (const p of D.rallies[ri].pl) {
+    if ((assignments[ri] || {})[p.id] || !(crops[p.id] || []).length) continue;
+    const sug = suggest(p.team, crops[p.id][0].feat);
+    if (sug && sug.d < 0.22) sugByLabel[p.id] = sug;
+  }
+  const bestForIdentity = {};
+  for (const [label, sug] of Object.entries(sugByLabel))
+    if (!bestForIdentity[sug.idn.id] || sug.d < bestForIdentity[sug.idn.id].d)
+      bestForIdentity[sug.idn.id] = { label, d: sug.d };
+  for (const [label, sug] of Object.entries(sugByLabel))
+    if (bestForIdentity[sug.idn.id].label !== label) delete sugByLabel[label];
+  for (const p of D.rallies[ri].pl) {
+    const card = document.createElement('div');
+    card.className = 'card ' + p.team;
+    const assigned = (assignments[ri] || {})[p.id];
+    const idn = identities.find(x => x.id === assigned);
+    const cs = crops[p.id] || [];
+    const sug = sugByLabel[p.id] || null;
+    card.innerHTML = `<h2>${p.id} <span class="done">${idn ? '✓ ' + identityLabel(idn) : ''}</span></h2>
+      <div class="crops">${cs.map(c =>
+        `<figure><img src="${c.url}"><figcaption>t=${c.t.toFixed(1)}s</figcaption></figure>`).join('')
+        || '<p class="hint">Nessun ritaglio: premi “Genera ritagli”.</p>'}</div>
+      <div class="suggest">${sug ? 'Suggerita: ' + identityLabel(sug.idn) +
+        ' (distanza ' + sug.d.toFixed(2) + ') — controlla i ritagli.' : ''}</div>
+      <div class="row">
+        <select data-act="sel">
+          <option value="">— nuova identità —</option>
+          ${identities.filter(x => x.team === p.team).map(x =>
+            `<option value="${x.id}" ${x.id===assigned?'selected':''}>${identityLabel(x)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="row">
+        <input type="number" data-act="num" min="1" max="99" placeholder="n°"
+               value="${idn && idn.number ? idn.number : ''}">
+        <input type="text" data-act="name" placeholder="nome (facoltativo)"
+               value="${idn ? (idn.name || '') : ''}">
+        <button data-act="ok" class="primary">Conferma</button>
+      </div>`;
+    const sel = card.querySelector('[data-act=sel]');
+    if (sug && !assigned) sel.value = String(sug.idn.id);
+    card.querySelector('[data-act=ok]').onclick = () => confirm(ri, p, card);
+    box.appendChild(card);
+  }
+}
+function confirm(ri, p, card) {
+  const selVal = card.querySelector('[data-act=sel]').value;
+  const num = card.querySelector('[data-act=num]').value;
+  const name = card.querySelector('[data-act=name]').value.trim();
+  let idn = identities.find(x => x.id === +selVal);
+  if (!idn) {
+    idn = { id: nextId++, team: p.team, number: num ? +num : null, name, feats: [] };
+    identities.push(idn);
+  } else {
+    if (num) idn.number = +num;
+    if (name) idn.name = name;
+  }
+  for (const c of (crops[p.id] || [])) idn.feats.push(c.feat);
+  idn.feats = idn.feats.slice(-24);          // keep recent exemplars only
+  (assignments[ri] = assignments[ri] || {})[p.id] = idn.id;
+  save(); render();
+  status(p.id + ' → ' + identityLabel(idn) + ' (scambio ' + (ri+1) + ').');
+}
+
+/* ---------- wiring ---------- */
+async function readJSON(input) { return JSON.parse(await input.files[0].text()); }
+$('fdata').onchange = async e => {
+  D = await readJSON(e.target);
+  $('rally').innerHTML = D.rallies.map((r,i) =>
+    `<option value="${i}">Scambio ${i+1} (${r.before[0]}-${r.before[1]})</option>`).join('');
+  status('data.json caricato: ' + D.rallies.length + ' scambi.');
+  render();
+};
+$('fcalib').onchange = async e => { CAL = await readJSON(e.target); R = rodrigues(CAL.rvec); status('calib.json caricato.'); };
+$('fvideos').onchange = e => {
+  for (const f of e.target.files) videos[f.name] = URL.createObjectURL(f);
+  status('Video caricati: ' + Object.keys(videos).join(', '));
+};
+$('rally').onchange = () => { crops = {}; render(); };
+$('prev').onclick = () => { const s=$('rally'); s.value = Math.max(0, +s.value-1); s.onchange(); };
+$('next').onclick = () => { const s=$('rally'); s.value = Math.min(D.rallies.length-1, +s.value+1); s.onchange(); };
+$('gen').onclick = generate;
+$('confirmall').onclick = () => {
+  document.querySelectorAll('#cards .card').forEach(card => {
+    const sel = card.querySelector('[data-act=sel]');
+    if (sel && sel.value) card.querySelector('[data-act=ok]').click();
+  });
+};
+$('export').onclick = () => {
+  const blob = new Blob([JSON.stringify({ identities, assignments }, null, 1)],
+                        { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'numeri.json'; a.click();
+};
+$('fimport').onchange = async e => {
+  const data = await readJSON(e.target);
+  identities = data.identities || []; assignments = data.assignments || {};
+  nextId = Math.max(0, ...identities.map(x => x.id)) + 1;
+  save(); render(); status('numeri.json importato.');
+};
+render();
+/* optional deep link: numeri.html?data=data.json&calib=calib.json&video=rallies1.mp4 */
+(async () => {
+  const q = new URLSearchParams(location.search);
+  try {
+    if (q.get('data')) { D = await (await fetch(q.get('data'))).json();
+      $('rally').innerHTML = D.rallies.map((r,i) =>
+        `<option value="${i}">Scambio ${i+1} (${r.before[0]}-${r.before[1]})</option>`).join(''); }
+    if (q.get('calib')) { CAL = await (await fetch(q.get('calib'))).json(); R = rodrigues(CAL.rvec); }
+    if (q.get('video')) videos[q.get('video').split('/').pop()] = q.get('video');
+    if (q.get('rally')) $('rally').value = String(+q.get('rally') - 1);
+    if (D) { status('Dati caricati da link: ' + D.rallies.length + ' scambi.'); render(); }
+  } catch (e) { status('Caricamento da link fallito: ' + e.message); }
+})();
+</script>
+</body>
+</html>

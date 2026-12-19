@@ -83,6 +83,10 @@ This step needs the most care. `04_candidati.py` groups ball flights and produce
 
 `tools/scambi.html` works when opened from disk, like the calibration tool. Load the video and `config.json` (for `video_offset` and team names), then either mark each rally while watching — `I` for the start, `O` for the end, pick who won the point, the score updates itself, `Enter` adds the row — or load `work/candidati.csv` and accept, correct or discard each candidate. It warns about overlapping rallies and score jumps, can load an existing `rallies.csv` to edit it, autosaves in the browser, and downloads the finished `rallies.csv`. Times are match times, as everywhere else.
 
+### Jersey numbers (optional)
+
+Automatic jersey-number recognition is not reliable at this resolution (a number is 12-18 px tall in the original, often covered by a ponytail), so `tools/numeri.html` confirms numbers by clicking instead. Load `data.json`, `calib.json` and the rally videos, pick a rally, and it shows the three best crops per label (observed, almost still, isolated, as large as possible). Type the number once and an identity is born; in later rallies it suggests the most similar identity by hair, jersey and leg colours, one suggestion per identity, for you to check against the crops and confirm. It autosaves in the browser and downloads `numeri.json` (identities plus label assignments per rally). The viewer does not read `numeri.json` yet: showing confirmed numbers in the 3D is the next step.
+
 Writing the file by hand also works. In `rallies.csv`:
 
 ```
