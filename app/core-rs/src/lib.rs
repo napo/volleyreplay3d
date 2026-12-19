@@ -145,6 +145,17 @@ mod wasm {
             .collect()
     }
 
+    /// Median background from concatenated BGR24 frames.
+    #[wasm_bindgen]
+    pub fn median_background(frames: &[u8], width: usize, height: usize) -> Vec<u8> {
+        let size = width * height * 3;
+        if size == 0 || frames.len() % size != 0 {
+            return Vec::new();
+        }
+        let slices: Vec<&[u8]> = frames.chunks_exact(size).collect();
+        crate::ball::median_background(&slices, width, height)
+    }
+
     /// Simulate a ball flight; returns flattened [x, y, z, vx, vy, vz]
     /// per requested time.
     #[wasm_bindgen]

@@ -182,6 +182,41 @@ pub fn ball_candidates(
     (balls, blobs)
 }
 
+/// Sample times for the median background, port of 01_sfondo.py:
+/// 60 frames spread over the match, 5 s in from both ends.
+pub fn background_sample_times(t0: f64, t1: f64) -> Vec<f64> {
+    (0..60)
+        .map(|i| t0 + 5.0 + i as f64 * (t1 - t0 - 10.0) / 59.0)
+        .collect()
+}
+
+/// Per-byte median of BGR24 frames, matching numpy: for an even count
+/// the mean of the two middle values, truncated to u8 like
+/// `.astype(np.uint8)`. Players move, the hall does not, so the median
+/// is the empty hall. Frames of the wrong size are skipped, as Python
+/// skips undecodable ones; empty input gives an empty background.
+pub fn median_background(frames: &[&[u8]], width: usize, height: usize) -> Vec<u8> {
+    let size = width * height * 3;
+    let frames: Vec<&&[u8]> = frames.iter().filter(|f| f.len() == size).collect();
+    if frames.is_empty() {
+        return Vec::new();
+    }
+    let mut bg = vec![0u8; size];
+    let mut column: Vec<u8> = Vec::with_capacity(frames.len());
+    for i in 0..size {
+        column.clear();
+        column.extend(frames.iter().map(|f| f[i]));
+        column.sort_unstable();
+        let mid = column.len() / 2;
+        bg[i] = if column.len() % 2 == 1 {
+            column[mid]
+        } else {
+            ((column[mid - 1] as u16 + column[mid] as u16) / 2) as u8
+        };
+    }
+    bg
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,6 +294,35 @@ mod tests {
         let thr = threshold_map(&bg, W, H);
         assert!((thr[10 * W + 10] - 45.0).abs() < 0.01); // flat area
         assert!(thr[10 * W + 64] > 300.0); // on the edge: 45 + 1.2*300
+    }
+
+    #[test]
+    fn median_removes_moving_player() {
+        // Player block at a different place in each of 5 frames.
+        let frames: Vec<Vec<u8>> = (0..5)
+            .map(|i| frame_with(&[(10 + i * 20, 30, 8, 8, [20, 20, 20])]))
+            .collect();
+        let refs: Vec<&[u8]> = frames.iter().map(|f| f.as_slice()).collect();
+        let bg = median_background(&refs, W, H);
+        assert!(bg.iter().all(|&v| v == 100), "hall colour everywhere");
+    }
+
+    #[test]
+    fn median_even_count_matches_numpy() {
+        // Two frames 100 and 101: numpy median 100.5 -> uint8 100.
+        let a = vec![100u8; 3];
+        let b = vec![101u8; 3];
+        assert_eq!(median_background(&[&a, &b], 1, 1), vec![100, 100, 100]);
+        // Wrong-size frames skipped; none left -> empty.
+        assert!(median_background(&[&a], 2, 2).is_empty());
+    }
+
+    #[test]
+    fn sample_times_span_the_match() {
+        let times = background_sample_times(129.0, 1694.5);
+        assert_eq!(times.len(), 60);
+        assert!((times[0] - 134.0).abs() < 1e-9);
+        assert!((times[59] - 1689.5).abs() < 1e-9);
     }
 
     #[test]
