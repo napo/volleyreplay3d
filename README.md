@@ -59,7 +59,7 @@ P=../../pipeline
 | 2 | `python $P/02_palla.py` | ball candidates in every frame | |
 | 3 | `python $P/03_voli.py` | ball flights that agree with physics | |
 | 4 | `python $P/04_candidati.py` | proposes rallies: `work/candidati.csv` and strips of frames | |
-| 4b | fill in `rallies.csv` | choose the real rallies, write winner and score | yes |
+| 4b | open `tools/scambi.html` in a browser | mark the rallies by clicking, saves `rallies.csv` | yes |
 | 5 | `python $P/05_giocatrici.py` | detects players inside each rally | |
 | 6 | `python $P/06_esporta.py` | reconstructs contacts, writes `data.json` | |
 | 7 | `python $P/07_video.py` | cuts the rally video for the side-by-side view | |
@@ -79,7 +79,11 @@ Script and folder names are in Italian: sfondo = background, palla = ball, voli 
 
 ### Step 4b: rally list
 
-This step needs the most care. `04_candidati.py` groups ball flights and produces one row and four frames per group. Some groups are balls returned to the server, not rallies: discard them. In `rallies.csv`:
+This step needs the most care. `04_candidati.py` groups ball flights and produces one row and four frames per group. Some groups are balls returned to the server, not rallies: discard them.
+
+`tools/scambi.html` works when opened from disk, like the calibration tool. Load the video and `config.json` (for `video_offset` and team names), then either mark each rally while watching — `I` for the start, `O` for the end, pick who won the point, the score updates itself, `Enter` adds the row — or load `work/candidati.csv` and accept, correct or discard each candidate. It warns about overlapping rallies and score jumps, can load an existing `rallies.csv` to edit it, autosaves in the browser, and downloads the finished `rallies.csv`. Times are match times, as everywhere else.
+
+Writing the file by hand also works. In `rallies.csv`:
 
 ```
 start,end,winner,score,note
@@ -135,10 +139,9 @@ Commit the two `.mp4` files in `docs/` as normal files (about 30 MB each). Do no
 
 ## Roadmap
 
-1. Mark rallies with a click interface, as for calibration.
-2. One React interface: calibrate, mark, review in 3D.
-3. A Tauri shell that runs the analysis on the user's computer.
-4. Computation core in Rust, also as WebAssembly for the browser.
+1. One React interface: calibrate, mark, review in 3D.
+2. A Tauri shell that runs the analysis on the user's computer.
+3. Computation core in Rust, also as WebAssembly for the browser.
 
 ## Credits and licences
 
