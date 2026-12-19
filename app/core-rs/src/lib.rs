@@ -9,6 +9,7 @@
 //! Court convention, as everywhere in the project: x grows away from the
 //! camera, y grows to the right in the image, z up, net at y = 0.
 
+pub mod fit;
 pub mod geometry;
 pub mod physics;
 
@@ -35,6 +36,34 @@ mod wasm {
         };
         match calib.project([point[0], point[1], point[2]]) {
             Some((u, v)) => vec![u, v],
+            None => Vec::new(),
+        }
+    }
+
+    /// Closed-form ballistic fit from image observations.
+    /// `uv` is flattened [u, v, u, v, ...]; returns
+    /// [p0x, p0y, p0z, v0x, v0y, v0z, mean_residual_px] or empty on failure.
+    #[wasm_bindgen]
+    pub fn fit_ballistic(
+        width: f64, height: f64, f: f64, k1: f64, k2: f64,
+        rvec: &[f64], tvec: &[f64], frames: &[f64], uv: &[f64], fps: f64,
+    ) -> Vec<f64> {
+        if rvec.len() != 3 || tvec.len() != 3 || uv.len() != frames.len() * 2 {
+            return Vec::new();
+        }
+        let calib = Calibration {
+            width, height, f, k1, k2,
+            rvec: [rvec[0], rvec[1], rvec[2]],
+            tvec: [tvec[0], tvec[1], tvec[2]],
+        };
+        let points: Vec<(f64, f64)> = uv.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+        match crate::fit::fit_ballistic(&calib, frames, &points, fps) {
+            Some(fit) => {
+                let mean = fit.residuals_px.iter().sum::<f64>()
+                    / fit.residuals_px.len().max(1) as f64;
+                vec![fit.p0[0], fit.p0[1], fit.p0[2],
+                     fit.v0[0], fit.v0[1], fit.v0[2], mean]
+            }
             None => Vec::new(),
         }
     }
