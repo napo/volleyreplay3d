@@ -9,6 +9,7 @@
 //! Court convention, as everywhere in the project: x grows away from the
 //! camera, y grows to the right in the image, z up, net at y = 0.
 
+pub mod ball;
 pub mod detect;
 pub mod drag;
 pub mod fit;
@@ -117,6 +118,30 @@ mod wasm {
         crate::detect::detect_from_tiles(&slices, &tile_origins, conf)
             .iter()
             .flat_map(|d| [d.x0, d.y0, d.x1, d.y1, d.score])
+            .collect()
+    }
+
+    /// Ball candidates for one frame (BGR24 slices, prev2 may be empty
+    /// for none). Returns flattened candidate records of 9 values:
+    /// cx, cy, area, w, h, mean_diff, mean_b, mean_g, mean_r.
+    #[wasm_bindgen]
+    pub fn ball_candidates(
+        frame: &[u8], bg: &[u8], prev2: &[u8], width: usize, height: usize,
+    ) -> Vec<f64> {
+        let expected = width * height * 3;
+        if frame.len() != expected || bg.len() != expected {
+            return Vec::new();
+        }
+        let thr = crate::ball::threshold_map(bg, width, height);
+        let prev = if prev2.len() == expected { Some(prev2) } else { None };
+        let (balls, _blobs) =
+            crate::ball::ball_candidates(frame, bg, &thr, prev, width, height);
+        balls
+            .iter()
+            .flat_map(|b| [
+                b.cx, b.cy, b.area, b.w, b.h, b.mean_diff,
+                b.mean_bgr[0], b.mean_bgr[1], b.mean_bgr[2],
+            ])
             .collect()
     }
 
