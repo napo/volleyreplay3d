@@ -45,7 +45,7 @@ Limits to know before you start:
 
 ## Steps
 
-Each match has a folder in `partite/` with three files: `config.json`, `calib.json`, `rallies.csv`. Copy `partite/demo` as a template. Run the scripts **from the match folder**.
+Each match has a folder in `partite/` with three files: `config.json`, `calib.json`, `rallies.csv`. Copy `partite/demo` as a template. Run the scripts **from the match folder**. For a new match, follow the step-by-step checklist in [`NUOVA_PARTITA.md`](NUOVA_PARTITA.md) (in Italian).
 
 ```
 cd partite/my_match
