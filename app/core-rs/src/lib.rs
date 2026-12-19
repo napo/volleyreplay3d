@@ -9,6 +9,7 @@
 //! Court convention, as everywhere in the project: x grows away from the
 //! camera, y grows to the right in the image, z up, net at y = 0.
 
+pub mod detect;
 pub mod drag;
 pub mod fit;
 pub mod geometry;
@@ -99,6 +100,24 @@ mod wasm {
             }
             None => Vec::new(),
         }
+    }
+
+    /// Decode + NMS one frame of YOLOX tiles; `outputs` is the tiles'
+    /// flattened [8400, 85] tensors concatenated, `tiles` flattened
+    /// [x, y] origins. Returns flattened [x0, y0, x1, y1, score] boxes.
+    #[wasm_bindgen]
+    pub fn detect_persons(outputs: &[f32], tiles: &[i32], conf: f64) -> Vec<f64> {
+        let tile_origins: Vec<(i32, i32)> =
+            tiles.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+        let per_tile = 8400 * crate::detect::ROW;
+        if tile_origins.is_empty() || outputs.len() != per_tile * tile_origins.len() {
+            return Vec::new();
+        }
+        let slices: Vec<&[f32]> = outputs.chunks_exact(per_tile).collect();
+        crate::detect::detect_from_tiles(&slices, &tile_origins, conf)
+            .iter()
+            .flat_map(|d| [d.x0, d.y0, d.x1, d.y1, d.score])
+            .collect()
     }
 
     /// Simulate a ball flight; returns flattened [x, y, z, vx, vy, vz]
