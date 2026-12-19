@@ -6,6 +6,8 @@ Takes a match video filmed by a single fixed camera and rebuilds every rally as 
 
 It shows the first set of one match, 41 rallies. The page interface is in Italian.
 
+A link can open one moment directly: `?rally=4&t=6.2&cam=tv` (rally number as in the list, seconds inside the rally, camera one of `free`, `tv`, `top`, `side`, `orig`, `follow`, `fp`).
+
 The idea comes from Blake Harkness, who rebuilt a single rally in 3D: https://www.harknessai.nz/volleyball. 
 
 This repository extends the idea to a whole set and provides the code and tools to repeat it.
@@ -30,7 +32,7 @@ Limits to know before you start:
 - **One camera only.** Ball depth comes from the curve of the flight and from where the players stand. Heights and speeds are estimates.
 - **Fast spikes and blocks** among the players are almost always missed. The reason for a point often remains the one read from the scoreboard.
 - **Generic poses.** The figures are mannequins animated by touch type. The real body pose is not taken from the video.
-- **No jersey numbers.** The labels R1–R6 and B1–B6 are valid only inside one rally.
+- **No real jersey numbers.** The labels R1–R6 and B1–B6 are valid only inside one rally; the digit printed on a shirt is that label, not a number read from the footage.
 - **Touch type is inferred** from the order of touches and can be wrong.
 - **No audio.** Contacts are timed from changes in the ball's path.
 
