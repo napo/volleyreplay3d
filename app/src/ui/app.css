@@ -52,3 +52,18 @@ pre { background: #0d0f12; padding: 12px; border-radius: 8px; overflow: auto; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
 .actions button, .pick input { font: inherit; }
 .actions button { background: #242a34; color: #e8ebf0; border: 1px solid #39424f; border-radius: 6px; padding: 7px 11px; cursor: pointer; }
+
+/* Bilingual flag picker */
+.lang-picker { position: relative; margin: 0 0 14px; }
+.lang-current { display: inline-flex; align-items: center; gap: 6px; background: #242a34;
+  color: #e8ebf0; border: 1px solid #39424f; border-radius: 6px; padding: 5px 8px;
+  font: inherit; cursor: pointer; }
+.flag { width: 24px; height: 16px; border-radius: 2px; display: block;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.lang-menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 50; display: grid;
+  background: #242a34; border: 1px solid #39424f; border-radius: 8px; padding: 4px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.45); min-width: 150px; }
+.lang-menu button { display: flex; align-items: center; gap: 8px; background: none; border: none;
+  color: #e8ebf0; font: inherit; text-align: left; padding: 7px 9px; border-radius: 5px; cursor: pointer; }
+.lang-menu button:hover { background: #2e3745; }
+.lang-menu button.selected { background: #2456a6; }

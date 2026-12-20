@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { parseRalliesCsv, validateRallies, writeRalliesCsv, type RallyRow } from '../core/rallies';
+import { useI18n } from './i18n';
 
 // Rallies screen (phase 1): port of tools/scambi.html to React.
 // Load the match video and config.json, mark rally start/end in match time
@@ -27,10 +28,11 @@ const parseScore = (s: string): [number, number] | null => {
 };
 
 export default function Rallies({ videoFile = null }: { videoFile?: File | null }) {
+  const { t } = useI18n();
   const vidRef = useRef<HTMLVideoElement>(null);
   const [videoUrl, setVideoUrl] = useState('');
   const [offset, setOffset] = useState(0);
-  const [teamNames, setTeamNames] = useState({ R: 'Red', B: 'Blue' });
+  const [teamNames, setTeamNames] = useState({ R: '', B: '' });
   const [rows, setRows] = useState<RallyRow[]>([]);
   const [cands, setCands] = useState<Candidate[]>([]);
   const [sel, setSel] = useState(-1);
@@ -190,7 +192,7 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
       const c = JSON.parse(await f.text());
       if (c.video_offset != null) setOffset(Number(c.video_offset) || 0);
       if (c.teams)
-        setTeamNames({ R: c.teams.R?.name || 'Red', B: c.teams.B?.name || 'Blue' });
+        setTeamNames({ R: c.teams.R?.name || '', B: c.teams.B?.name || '' });
     } catch {
       /* unreadable config: keep manual offset */
     }
@@ -215,7 +217,7 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
   };
   const onRowsFile = async (f: File | undefined) => {
     if (!f) return;
-    if (rows.length && !window.confirm('Replace the marked rallies with the ones in the file?')) return;
+    if (rows.length && !window.confirm(t('Replace the marked rallies with the ones in the file?'))) return;
     setRows(parseRalliesCsv(await f.text()));
     setSel(-1);
   };
@@ -241,29 +243,41 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
   };
 
   const warnings = validateRallies(rows);
+  // validateRallies (core, untranslated) emits known English templates;
+  // parse the dynamic parts back out and re-render through t().
+  const translateWarning = (w: string): string => {
+    let m = /^Rally (\d+): score (\S+) is not previous \+ 1 for (\S+)\.$/.exec(w);
+    if (m)
+      return t('Rally {n}: score {score} is not previous + 1 for {winner}.', {
+        n: m[1], score: m[2], winner: m[3],
+      });
+    m = /^Rally (\d+): (.+)$/.exec(w);
+    if (m) return t('Rally {n}: {detail}', { n: m[1], detail: t(m[2]) });
+    return t(w);
+  };
   const pct = (matchT: number) =>
     duration ? Math.max(0, Math.min(100, ((matchT - offset) / duration) * 100)) : 0;
 
   return (
     <section className="rallies">
       <style>{css}</style>
-      <h2>Rallies</h2>
+      <h2>{t('Rallies')}</h2>
       <div className="r-row">
         <label>
-          Video <input type="file" accept="video/*" onChange={(e) => onVideoFile(e.target.files?.[0])} />
+          {t('Video')} <input type="file" accept="video/*" onChange={(e) => onVideoFile(e.target.files?.[0])} />
         </label>
         <label>
           config.json{' '}
           <input type="file" accept=".json,application/json" onChange={(e) => onConfigFile(e.target.files?.[0])} />
         </label>
         <label>
-          video offset (s){' '}
+          {t('video offset (s)')}{' '}
           <input
             type="number"
             step="0.1"
             value={offset}
             onChange={(e) => setOffset(parseFloat(e.target.value) || 0)}
-            title="video_offset in config.json: match time = file time + offset"
+            title={t('video_offset in config.json: match time = file time + offset')}
           />
         </label>
       </div>
@@ -286,16 +300,17 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
         />
       ) : (
         <p className="r-hint">
-          {videoFile ? <>Video <code>{videoFile.name}</code> from the Projects screen is loading. </> : 'Load the match video. '}If the file is a cut that starts later, also load config.json (or type
-          the offset): saved times are match times, as in rallies.csv. Mark with <kbd>I</kbd> the rally
-          start (first ball flight, serve toss included) and <kbd>O</kbd> the end (last flight), pick
-          who won the point, then <kbd>Enter</kbd> adds the row.
+          {videoFile ? <>{t('Video')} <code>{videoFile.name}</code> {t('from the Projects screen is loading.')}{' '} </> : <>{t('Load the match video.')}{' '}</>}
+          {t('If the file is a cut that starts later, also load config.json (or type the offset): saved times are match times, as in rallies.csv. Mark with')}{' '}
+          <kbd>I</kbd> {t('the rally start (first ball flight, serve toss included) and')} <kbd>O</kbd>{' '}
+          {t('the end (last flight), pick who won the point, then')} <kbd>Enter</kbd>{' '}
+          {t('adds the row.')}
         </p>
       )}
 
       <div
         className="r-marks"
-        title="Green: marked rallies. Orange: candidates. Click to seek."
+        title={t('Green: marked rallies. Orange: candidates. Click to seek.')}
         onClick={(e) => {
           const vid = vidRef.current;
           if (!vid || !duration) return;
@@ -321,15 +336,22 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
       </div>
 
       <div className="r-row">
-        <button onClick={() => {
-          const vid = vidRef.current;
-          if (vid) (vid.paused ? vid.play().catch(() => {}) : vid.pause());
-        }}>
+        <button
+          aria-label={playing ? t('Pause') : t('Play')}
+          title={playing ? t('Pause') : t('Play')}
+          onClick={() => {
+            const vid = vidRef.current;
+            if (vid) (vid.paused ? vid.play().catch(() => {}) : vid.pause());
+          }}
+        >
           {playing ? '⏸' : '▶'}
         </button>
         {[-5, -1, -1 / 30, 1 / 30, 1, 5].map((d) => (
           <button
             key={d}
+            aria-label={t('Step {delta}', {
+              delta: d === -1 / 30 ? '−1f' : d === 1 / 30 ? '+1f' : `${d > 0 ? '+' : '−'}${Math.abs(d)}s`,
+            })}
             onClick={() => {
               const vid = vidRef.current;
               if (vid) vid.currentTime += d;
@@ -340,6 +362,7 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
         ))}
         <input
           className="r-seek"
+          aria-label={t('Seek')}
           type="range"
           min={0}
           max={1}
@@ -351,10 +374,10 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
           }}
         />
         <span className="r-clock">
-          {fmt(matchTime)} match · {fmt(clock)} file
+          {t('{match} match · {file} file', { match: fmt(matchTime), file: fmt(clock) })}
         </span>
         <label>
-          speed{' '}
+          {t('speed')}{' '}
           <select
             defaultValue="1"
             onChange={(e) => {
@@ -370,50 +393,49 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
         </label>
       </div>
 
-      <h3>Current rally</h3>
+      <h3>{t('Current rally')}</h3>
       <div className="r-row">
         <button onClick={() => setStart(String(r1(matchTime)))}>
-          Start <kbd>I</kbd>
+          {t('Start')} <kbd>I</kbd>
         </button>
-        <input type="number" step="0.1" placeholder="start" value={start} onChange={(e) => setStart(e.target.value)} />
+        <input type="number" step="0.1" placeholder={t('start')} value={start} onChange={(e) => setStart(e.target.value)} />
         <button onClick={() => setEnd(String(r1(matchTime)))}>
-          End <kbd>O</kbd>
+          {t('End')} <kbd>O</kbd>
         </button>
-        <input type="number" step="0.1" placeholder="end" value={end} onChange={(e) => setEnd(e.target.value)} />
-        <button onClick={preview}>Preview</button>
+        <input type="number" step="0.1" placeholder={t('end')} value={end} onChange={(e) => setEnd(e.target.value)} />
+        <button onClick={preview}>{t('Preview')}</button>
       </div>
       <div className="r-row">
-        <span>Point to</span>
+        <span>{t('Point to')}</span>
         <button className="r-winR" aria-pressed={winner === 'R'} onClick={() => setWinner('R')}>
-          R · {teamNames.R}
+          R · {teamNames.R || t('Red')}
         </button>
         <button className="r-winB" aria-pressed={winner === 'B'} onClick={() => setWinner('B')}>
-          B · {teamNames.B}
+          B · {teamNames.B || t('Blue')}
         </button>
         <label>
-          score after{' '}
+          {t('score after')}{' '}
           <input type="text" size={6} placeholder="0-0" value={score} onChange={(e) => setScore(e.target.value)} />
         </label>
         <label>
-          note{' '}
-          <input type="text" placeholder="optional" value={note} onChange={(e) => setNote(e.target.value)} />
+          {t('note')}{' '}
+          <input type="text" placeholder={t('optional')} value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
       </div>
       <div className="r-row">
         <button className="r-pri" disabled={!winner} onClick={() => addRow(false)}>
-          {sel >= 0 ? 'Save rally' : 'Add rally'} <kbd>Enter</kbd>
+          {sel >= 0 ? t('Save rally') : t('Add rally')} <kbd>Enter</kbd>
         </button>
         <button disabled={!winner} onClick={() => addRow(true)}>
-          Non-reconstructible rally
+          {t('Non-reconstructible rally')}
         </button>
-        <button onClick={clearCurrent}>Clear</button>
+        <button onClick={clearCurrent}>{t('Clear')}</button>
       </div>
       <p className="r-hint">
-        R is the team on the left of the image, B on the right. “Non-reconstructible” adds a row without
-        times: the rally exists but the ball is not tracked.
+{t('R is the team on the left of the image, B on the right. “Non-reconstructible” adds a row without times: the rally exists but the ball is not tracked.')}
       </p>
 
-      <h3>Candidates from 04_candidati.py</h3>
+      <h3>{t('Candidates from 04_candidati.py')}</h3>
       <div className="r-row">
         <label>
           candidati.csv{' '}
@@ -422,9 +444,7 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
       </div>
       {cands.length === 0 ? (
         <p className="r-hint">
-          No candidates loaded. Letters say which flights were found: T serve toss, X long flight over
-          the net, x short pass, b/r flight in the right/left court. A group without T or X is often a
-          ball returned to the server.
+{t('No candidates loaded. Letters say which flights were found: T serve toss, X long flight over the net, x short pass, b/r flight in the right/left court. A group without T or X is often a ball returned to the server.')}
         </p>
       ) : (
         cands.map((c, i) => (
@@ -437,19 +457,19 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
               <span>{c.done ? '✓' : ''}</span>
             </button>
             <button
-              title="Discard candidate"
+              title={t('Discard candidate')}
               onClick={() => setCands((prev) => prev.map((x, j) => (j === i ? { ...x, done: true } : x)))}
             >
-              discard
+              {t('discard')}
             </button>
           </div>
         ))
       )}
 
-      <h3>Marked rallies {rows.length ? `(${rows.length})` : ''}</h3>
+      <h3>{t('Marked rallies')} {rows.length ? `(${rows.length})` : ''}</h3>
       <div className="r-row">
         <label>
-          existing rallies.csv{' '}
+          {t('existing rallies.csv')}{' '}
           <input type="file" accept=".csv,text/csv" onChange={(e) => onRowsFile(e.target.files?.[0])} />
         </label>
       </div>
@@ -457,10 +477,10 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
         <thead>
           <tr>
             <th>#</th>
-            <th>start–end</th>
-            <th>point</th>
-            <th>score</th>
-            <th>note</th>
+            <th>{t('start–end')}</th>
+            <th>{t('point')}</th>
+            <th>{t('score')}</th>
+            <th>{t('note')}</th>
             <th />
           </tr>
         </thead>
@@ -470,7 +490,7 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
               <td>{i + 1}</td>
               <td>
                 {r.start === null ? (
-                  <span className="r-miss">non-reconstructible</span>
+                  <span className="r-miss">{t('non-reconstructible')}</span>
                 ) : (
                   `${r.start.toFixed(1)}–${r.end?.toFixed(1)}`
                 )}
@@ -480,7 +500,7 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
               <td>{r.note}</td>
               <td>
                 <button
-                  title="Delete row"
+                  title={t('Delete row')}
                   onClick={(e) => {
                     e.stopPropagation();
                     setRows((prev) => prev.filter((_, j) => j !== i));
@@ -494,30 +514,29 @@ export default function Rallies({ videoFile = null }: { videoFile?: File | null 
           ))}
         </tbody>
       </table>
-      {warnings.length > 0 && <div className="r-warn">{warnings.join('\n')}</div>}
+      {warnings.length > 0 && <div className="r-warn">{warnings.map(translateWarning).join('\n')}</div>}
 
       <h3>rallies.csv</h3>
       <textarea className="r-csv" readOnly spellCheck={false} value={writeRalliesCsv(rows)} />
       <div className="r-row">
         <button className="r-pri" onClick={download}>
-          Download rallies.csv
+          {t('Download rallies.csv')}
         </button>
-        <button onClick={() => navigator.clipboard.writeText(writeRalliesCsv(rows))}>Copy</button>
+        <button onClick={() => navigator.clipboard.writeText(writeRalliesCsv(rows))}>{t('Copy')}</button>
         <button
           onClick={() => {
-            if (window.confirm('Clear rallies and candidates?')) {
+            if (window.confirm(t('Clear rallies and candidates?'))) {
               setRows([]);
               setCands([]);
               clearCurrent();
             }
           }}
         >
-          Clear all
+          {t('Clear all')}
         </button>
       </div>
       <p className="r-hint">
-        Work autosaves in this browser. Put the downloaded file in the match folder, then run
-        05_giocatrici.py.
+{t('Work autosaves in this browser. Put the downloaded file in the match folder, then run 05_giocatrici.py.')}
       </p>
     </section>
   );

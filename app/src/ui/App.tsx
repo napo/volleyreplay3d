@@ -18,6 +18,7 @@ import Processing from './Processing';
 import Publish from './Publish';
 import { computeFlow, type FlowPresence } from '../core/flow';
 import { idbGet } from '../platform/modelStore';
+import { LanguagePicker, useI18n } from './i18n';
 
 // One interface for web and desktop. Phase 1: calibration, rallies and
 // numbers screens inside the app, reading/writing the same files as the
@@ -26,6 +27,9 @@ import { idbGet } from '../platform/modelStore';
 // W1 (WEB.md): guided "New match" start on the Projects screen. The picked
 // video File lives in App state and is shared with Calibration and Rallies,
 // so the user picks it once; only its metadata persists in localStorage.
+// All user-visible strings go through t() (English source, Italian
+// dictionary in core/i18nItApp.ts); flow labels/hints come from
+// core/flow.ts in English and are translated here at render time.
 
 const SCREENS = [
   { id: 'projects', title: 'Projects' },
@@ -40,6 +44,7 @@ const SCREENS = [
 type ScreenId = (typeof SCREENS)[number]['id'];
 
 export default function App() {
+  const { t } = useI18n();
   const [screen, setScreen] = useState<ScreenId>('projects');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [presence, setPresence] = useState<FlowPresence>({
@@ -82,29 +87,32 @@ export default function App() {
     <div className="layout">
       <aside>
         <h1>VolleyReplay3D</h1>
+        <LanguagePicker />
         <p className="shell-note">
-          {platform.kind === 'desktop' ? 'Desktop app' : 'Web app'} · local-first, videos never leave this computer
+          {platform.kind === 'desktop'
+            ? t('Desktop app · local-first, videos never leave this computer')
+            : t('Web app · local-first, videos never leave this computer')}
         </p>
         <nav>
           {SCREENS.map((s) => (
             <button key={s.id} aria-pressed={screen === s.id} onClick={() => setScreen(s.id)}>
-              {s.title}
+              {t(s.title)}
             </button>
           ))}
         </nav>
         <div className="flow-checklist">
-          <h2>Your match, step by step</h2>
+          <h2>{t('Your match, step by step')}</h2>
           <ol>
             {flow.steps.map((step) => (
               <li key={step.id} className={step.done ? 'done' : step === flow.next ? 'next' : ''}>
                 <button onClick={() => setScreen(step.screen as ScreenId)}>
                   {step.done ? '✓ ' : step === flow.next ? '→ ' : '· '}
-                  {step.label}
+                  {t(step.label)}
                 </button>
               </li>
             ))}
           </ol>
-          {flow.next && <p className="flow-hint">Next: {flow.next.hint}</p>}
+          {flow.next && <p className="flow-hint">{t('Next: {hint}', { hint: t(flow.next.hint) })}</p>}
         </div>
       </aside>
       <main>
@@ -143,8 +151,11 @@ function Projects({
   onVideoFile: (file: File | null) => void;
   goTo: (id: ScreenId) => void;
 }) {
+  const { t } = useI18n();
   const [project, setProject] = useState<NewMatchProject | null>(loadSavedProject);
   const [probing, setProbing] = useState(false);
+  // Error state holds the English source string; rendering through t()
+  // retranslates it when the language switches.
   const [error, setError] = useState('');
 
   // Persist metadata only — never the video bytes.
@@ -216,97 +227,129 @@ function Projects({
 
   return (
     <section className="projects">
-      <h2>New match</h2>
+      <h2>{t('New match')}</h2>
       <p>
-        Turn one fixed-camera match video into a 3D replay. Nothing to install, and the video
-        never leaves this computer: everything runs in your browser, and the file is not uploaded
-        anywhere.
+        {t(
+          'Turn one fixed-camera match video into a 3D replay. Nothing to install, and the video never leaves this computer: everything runs in your browser, and the file is not uploaded anywhere.',
+        )}
       </p>
       <ol className="flow">
         <li>
-          <b>Pick your video</b> below — once. Calibration and rally marking reuse it, so you do
-          not pick it again on every screen.
+          <b>{t('Pick your video below — once.')}</b>{' '}
+          {t('Calibration and rally marking reuse it, so you do not pick it again on every screen.')}
         </li>
         <li>
-          <b>Calibrate:</b> click the known court points on a frame from your video, then download{' '}
-          <code>calib.json</code>.
+          <b>{t('Calibrate the court.')}</b>{' '}
+          {t('Click the known court points on a frame from your video, then download calib.json.')}
         </li>
         <li>
-          <b>Mark the rallies</b> and, later, confirm the jersey numbers.
+          <b>{t('Mark the rallies.')}</b> {t('Later, confirm the jersey numbers.')}
         </li>
         <li>
-          <b>Download the starter <code>config.json</code></b> and keep it with{' '}
-          <code>calib.json</code> and <code>rallies.csv</code> in one folder, next to the video.
+          <b>{t('Download the starter config.json.')}</b>{' '}
+          {t('Keep it with calib.json and rallies.csv in one folder, next to the video.')}
         </li>
       </ol>
       <div className="limits">
-        <h3>Honest limits — read before you start</h3>
+        <h3>{t('Honest limits — read before you start')}</h3>
         <ul>
-          <li><b>One fixed camera.</b> The camera must not move during the match; a phone on a tripod behind the court works, a panning broadcast does not.</li>
-          <li><b>Processing is slow.</b> Everything runs in your browser, well under real time (player detection is the slowest step). Start with one rally or a short segment, not a whole set; progress and cancel are always shown, and finished steps stay saved after a reload.</li>
-          <li><b>Formats:</b> only videos your browser can decode (MP4/H.264, WebM). Most phone recordings are fine.</li>
-          <li><b>Observed vs estimated:</b> the 3D result distinguishes what was actually detected from what was reconstructed between detections, with a quality percentage per rally. Touch types and statistics evaluations are inferred and can be wrong; blocks are often missed.</li>
-          <li><b>Jersey numbers are not read automatically.</b> Confirm them yourself on the Jersey numbers screen, or exports use declared placeholder numbers.</li>
-          <li><b>Your video stays here.</b> Nothing is uploaded. After a reload you pick the same file again — the project, calibration, rallies and results are remembered, the video bytes are not stored.</li>
+          <li>
+            <b>{t('One fixed camera.')}</b>{' '}
+            {t('The camera must not move during the match; a phone on a tripod behind the court works, a panning broadcast does not.')}
+          </li>
+          <li>
+            <b>{t('Processing is slow.')}</b>{' '}
+            {t('Everything runs in your browser, well under real time (player detection is the slowest step). Start with one rally or a short segment, not a whole set; progress and cancel are always shown, and finished steps stay saved after a reload.')}
+          </li>
+          <li>
+            <b>{t('Browser-decodable formats only.')}</b>{' '}
+            {t('Only videos your browser can decode (MP4/H.264, WebM). Most phone recordings are fine.')}
+          </li>
+          <li>
+            <b>{t('Observed vs estimated.')}</b>{' '}
+            {t('The 3D result distinguishes what was actually detected from what was reconstructed between detections, with a quality percentage per rally. Touch types and statistics evaluations are inferred and can be wrong; blocks are often missed.')}
+          </li>
+          <li>
+            <b>{t('Jersey numbers are not read automatically.')}</b>{' '}
+            {t('Confirm them yourself on the Jersey numbers screen, or exports use declared placeholder numbers.')}
+          </li>
+          <li>
+            <b>{t('Your video stays here.')}</b>{' '}
+            {t('Nothing is uploaded. After a reload you pick the same file again — the project, calibration, rallies and results are remembered, the video bytes are not stored.')}
+          </li>
         </ul>
       </div>
 
       <div className="pick">
         <label>
-          {needsRepik ? 'Pick the same video again ' : project ? 'Pick a different video ' : 'Your match video '}
+          {needsRepik
+            ? t('Pick the same video again')
+            : project
+              ? t('Pick a different video')
+              : t('Your match video')}{' '}
           <input
             type="file"
             accept="video/*,.mp4,.webm,.mov"
             onChange={(e) => e.target.files?.[0] && onPick(e.target.files[0])}
           />
         </label>
-        {probing && <span>Reading video…</span>}
+        {probing && <span>{t('Reading video…')}</span>}
       </div>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error">{t(error)}</p>}
 
       {project && (
         <div className="project-card">
-          <h3>{needsRepik ? 'Saved project — video needed again' : 'Your project'}</h3>
+          <h3>{needsRepik ? t('Saved project — video needed again') : t('Your project')}</h3>
           {needsRepik && (
             <p>
-              This browser remembers the project below, but not the video itself (by design: the
-              video never leaves your computer, and it is too big to store here). Pick{' '}
-              <code>{project.videoName}</code> again above to continue where you left off.
+              {t(
+                'This browser remembers the project below, but not the video itself (by design: the video never leaves your computer, and it is too big to store here). Pick {name} again above to continue where you left off.',
+                { name: project.videoName },
+              )}
             </p>
           )}
           <dl>
-            <dt>Title</dt>
+            <dt>{t('Title')}</dt>
             <dd>
               <input
                 type="text"
                 value={project.title}
-                aria-label="Project title"
+                aria-label={t('Project title')}
                 onChange={(e) =>
                   setProject({ ...project, title: e.target.value, savedAt: new Date().toISOString() })
                 }
               />
             </dd>
-            <dt>Video</dt>
+            <dt>{t('Video')}</dt>
             <dd>
-              <code>{project.videoName}</code> · {formatBytes(project.videoSize)}
-              {videoFile ? ' · loaded in this session ✓' : ' · not loaded in this session'}
+              {videoFile
+                ? t('{name} · {size} · loaded in this session ✓', {
+                    name: project.videoName,
+                    size: formatBytes(project.videoSize),
+                  })
+                : t('{name} · {size} · not loaded in this session', {
+                    name: project.videoName,
+                    size: formatBytes(project.videoSize),
+                  })}
             </dd>
-            <dt>Duration</dt>
-            <dd>{formatDuration(project.duration)}</dd>
-            <dt>Dimensions</dt>
+            <dt>{t('Duration')}</dt>
+            <dd>{t(formatDuration(project.duration))}</dd>
+            <dt>{t('Dimensions')}</dt>
             <dd>
-              {project.width && project.height ? `${project.width}×${project.height}` : 'unknown'}
+              {project.width && project.height
+                ? `${project.width}×${project.height}`
+                : t('unknown')}
             </dd>
           </dl>
           <div className="actions">
             <button disabled={!videoFile} onClick={() => goTo('calibration')}>
-              1 · Calibrate on this video
+              {t('1 · Calibrate on this video')}
             </button>
             <button disabled={!videoFile} onClick={() => goTo('rallies')}>
-              2 · Mark rallies
+              {t('2 · Mark rallies')}
             </button>
             <button disabled={!config} onClick={downloadConfig}>
-              Download starter config.json
+              {t('Download starter config.json')}
             </button>
             <button
               onClick={() => {
@@ -315,33 +358,34 @@ function Projects({
                 setError('');
               }}
             >
-              Forget saved project
+              {t('Forget saved project')}
             </button>
           </div>
           {config ? (
             <>
               <p>
-                The starter <code>config.json</code> covers the whole file (offset 0, from 0 to{' '}
-                {formatDuration(project.duration)}), with default Red/Blue teams. Put it in a
-                folder with the video, <code>calib.json</code> and <code>rallies.csv</code>:
+                {t(
+                  'The starter config.json covers the whole file (offset 0, from 0 to {duration}), with default Red/Blue teams. Put it in a folder with the video, calib.json and rallies.csv:',
+                  { duration: t(formatDuration(project.duration)) },
+                )}
               </p>
               <pre>{JSON.stringify(config, null, 1)}</pre>
             </>
           ) : (
             <p className="warn">
-              No starter <code>config.json</code> yet: the video duration is unknown, and the
-              pipeline needs a real end time rather than a guessed one.
+              {t(
+                'No starter config.json yet: the video duration is unknown, and the pipeline needs a real end time rather than a guessed one.',
+              )}
             </p>
           )}
         </div>
       )}
 
-      <h3>Existing match folder</h3>
+      <h3>{t('Existing match folder')}</h3>
       <p>
-        A match is also a folder like <code>partite/demo</code>: <code>config.json</code>,{' '}
-        <code>calib.json</code>, <code>rallies.csv</code>, <code>numeri.json</code>,{' '}
-        <code>work/</code>, <code>out/</code>. The Python pipeline stays available as an
-        alternative engine; the app drives the same files.
+        {t(
+          'A match is also a folder like partite/demo: config.json, calib.json, rallies.csv, numeri.json, work/, out/. The Python pipeline stays available as an alternative engine; the app drives the same files.',
+        )}
       </p>
     </section>
   );

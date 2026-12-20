@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { makeProjector, type Calibration } from '../core/geometry';
 import { suggestIdentities, type Identity, type NumbersFile } from '../core/numbers';
+import { useI18n } from './i18n';
 
 // Jersey numbers screen (phase 1): port of tools/numeri.html.
 // Automatic number recognition is not reliable at this resolution, so a
@@ -57,8 +58,11 @@ function loadSaved(): { identities: Identity[]; assignments: NumbersFile['assign
   return { identities: [], assignments: {}, nextId: 1 };
 }
 
-function identityLabel(idn: Identity): string {
-  return `${idn.number ? '#' + idn.number : 'no number'}${idn.name ? ' ' + idn.name : ''} (${idn.team})`;
+function identityLabel(
+  idn: Identity,
+  t: (source: string, vars?: Record<string, string | number>) => string,
+): string {
+  return `${idn.number ? '#' + idn.number : t('no number')}${idn.name ? ' ' + idn.name : ''} (${idn.team})`;
 }
 
 /** Appearance feature from a crop canvas: hair/torso/legs mean colours. */
@@ -155,13 +159,14 @@ function seekTo(vid: HTMLVideoElement, t: number): Promise<void> {
 }
 
 export default function Numbers() {
+  const { t } = useI18n();
   const [data, setData] = useState<MatchData | null>(null);
   const [calib, setCalib] = useState<Calibration | null>(null);
   const [videos, setVideos] = useState<Record<string, string>>({});
   const [rallyIdx, setRallyIdx] = useState(0);
   const [crops, setCrops] = useState<Record<string, Crop[]>>({});
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState<{ source: string; vars?: Record<string, string | number> } | null>(null);
   const [generating, setGenerating] = useState(false);
   const [saved] = useState(loadSaved);
   const [identities, setIdentities] = useState<Identity[]>(saved.identities);
@@ -204,13 +209,13 @@ export default function Numbers() {
 
   async function generate() {
     if (!data || !calib || !rally) {
-      setStatus('Load data.json and calib.json first.');
+      setStatus({ source: 'Load data.json and calib.json first.' });
       return;
     }
     const fname = (data.meta.videos || [])[rally.vf || 0];
     const url = (fname && videos[fname]) || Object.values(videos)[rally.vf || 0];
     if (!url) {
-      setStatus(`Missing the video ${fname || ''} for this rally.`);
+      setStatus({ source: 'Missing the video {name} for this rally.', vars: { name: fname || '' } });
       return;
     }
     const vid = videoRef.current;
@@ -224,7 +229,7 @@ export default function Numbers() {
           setTimeout(r, 3000);
         });
       }
-      setStatus(`Generating crops for rally ${rallyIdx + 1}…`);
+      setStatus({ source: 'Generating crops for rally {n}…', vars: { n: rallyIdx + 1 } });
       const proj = makeProjector(calib);
       const picks = bestMoments(rally, data.meta.phz, proj);
       const byTime = new Map<number, { label: string; p: Moment }[]>();
@@ -260,7 +265,7 @@ export default function Numbers() {
       }
       setCrops(next);
       setDrafts({});
-      setStatus(`Crops ready: rally ${rallyIdx + 1}.`);
+      setStatus({ source: 'Crops ready: rally {n}.', vars: { n: rallyIdx + 1 } });
     } finally {
       setGenerating(false);
     }
@@ -309,7 +314,10 @@ export default function Numbers() {
     setAssignments(next.assignments);
     setNextId(next.nextId);
     const idn = next.identities.find((x) => x.id === next.assignments[String(rallyIdx)][player.id])!;
-    setStatus(`${player.id} → ${identityLabel(idn)} (rally ${rallyIdx + 1}).`);
+    setStatus({
+      source: '{player} → {identity} (rally {n}).',
+      vars: { player: player.id, identity: identityLabel(idn, t), n: rallyIdx + 1 },
+    });
   }
 
   function confirmAll() {
@@ -325,7 +333,11 @@ export default function Numbers() {
     setIdentities(state.identities);
     setAssignments(state.assignments);
     setNextId(state.nextId);
-    setStatus(count ? `Confirmed ${count} identities in rally ${rallyIdx + 1}.` : 'No suggestions to confirm.');
+    setStatus(
+      count
+        ? { source: 'Confirmed {count} identities in rally {n}.', vars: { count, n: rallyIdx + 1 } }
+        : { source: 'No suggestions to confirm.' },
+    );
   }
 
   function exportJson() {
@@ -374,14 +386,12 @@ export default function Numbers() {
         .numbers .suggest { font-size:12px; color:#ffd479; min-height:16px; margin-top:4px; }
         .numbers video { display:none; }
       `}</style>
-      <h2>Jersey numbers</h2>
+      <h2>{t('Jersey numbers')}</h2>
       <p className="hint">
-        Automatic number recognition is not reliable at this resolution: confirm each number once
-        per player here. Load <b>data.json</b>, <b>calib.json</b> and the <b>rally videos</b>{' '}
-        (rallies1.mp4, rallies2.mp4…), pick a rally and generate the best crops per label. Type the
-        number (and a name if you like): an identity is born. In later rallies the app suggests the
-        most similar identity by hair, jersey and leg colours: check the crops and confirm. Finally
-        download <b>numeri.json</b>.
+{t('Automatic number recognition is not reliable at this resolution: confirm each number once per player here. Load')}{' '}
+        <b>data.json</b>, <b>calib.json</b> {t('and the')} <b>{t('rally videos')}</b>{' '}
+        {t('(rallies1.mp4, rallies2.mp4…), pick a rally and generate the best crops per label. Type the number (and a name if you like): an identity is born. In later rallies the app suggests the most similar identity by hair, jersey and leg colours: check the crops and confirm. Finally download')}{' '}
+        <b>numeri.json</b>.
       </p>
       <div className="bar">
         <label>
@@ -395,7 +405,7 @@ export default function Numbers() {
               const loaded = await readJson<MatchData>(file);
               setData(loaded);
               changeRally(0);
-              setStatus(`data.json loaded: ${loaded.rallies.length} rallies.`);
+              setStatus({ source: 'data.json loaded: {count} rallies.', vars: { count: loaded.rallies.length } });
             }}
           />
         </label>
@@ -408,12 +418,12 @@ export default function Numbers() {
               const file = e.target.files?.[0];
               if (!file) return;
               setCalib(await readJson<Calibration>(file));
-              setStatus('calib.json loaded.');
+              setStatus({ source: 'calib.json loaded.' });
             }}
           />
         </label>
         <label>
-          rally videos{' '}
+          {t('rally videos')}{' '}
           <input
             type="file"
             accept="video/*"
@@ -422,12 +432,12 @@ export default function Numbers() {
               const next = { ...videos };
               for (const f of e.target.files || []) next[f.name] = URL.createObjectURL(f);
               setVideos(next);
-              setStatus(`Videos loaded: ${Object.keys(next).join(', ')}`);
+              setStatus({ source: 'Videos loaded: {names}', vars: { names: Object.keys(next).join(', ') } });
             }}
           />
         </label>
         <button disabled={!data || rallyIdx === 0} onClick={() => changeRally(Math.max(0, rallyIdx - 1))}>
-          ‹ Rally
+          {'‹ '}{t('Rally')}
         </button>
         <select
           value={rallyIdx}
@@ -436,7 +446,7 @@ export default function Numbers() {
         >
           {(data?.rallies || []).map((r, i) => (
             <option key={i} value={i}>
-              Rally {i + 1} ({r.before[0]}-{r.before[1]})
+              {t('Rally {n} ({score})', { n: i + 1, score: `${r.before[0]}-${r.before[1]}` })}
             </option>
           ))}
         </select>
@@ -444,15 +454,15 @@ export default function Numbers() {
           disabled={!data || rallyIdx >= (data?.rallies.length ?? 1) - 1}
           onClick={() => changeRally(Math.min((data?.rallies.length ?? 1) - 1, rallyIdx + 1))}
         >
-          Rally ›
+          {t('Rally')}{' ›'}
         </button>
         <button className="primary" disabled={generating} onClick={generate}>
-          {generating ? 'Generating…' : 'Generate crops'}
+          {generating ? t('Generating…') : t('Generate crops')}
         </button>
-        <button onClick={confirmAll}>Confirm suggestions</button>
-        <button onClick={exportJson}>Download numeri.json</button>
+        <button onClick={confirmAll}>{t('Confirm suggestions')}</button>
+        <button onClick={exportJson}>{t('Download numeri.json')}</button>
         <label>
-          import{' '}
+          {t('import')}{' '}
           <input
             type="file"
             accept=".json"
@@ -463,17 +473,25 @@ export default function Numbers() {
               setIdentities(loaded.identities || []);
               setAssignments(loaded.assignments || {});
               setNextId(Math.max(0, ...(loaded.identities || []).map((x) => x.id)) + 1);
-              setStatus('numeri.json imported.');
+              setStatus({ source: 'numeri.json imported.' });
             }}
           />
         </label>
-        <span className="status">{status}</span>
+        <span className="status">{status ? t(status.source, status.vars) : ''}</span>
       </div>
       <p className="summary">
-        {data && rally
-          ? `Rally ${rallyIdx + 1} of ${data.rallies.length} · identities created: ${identities.length} · ` +
-            `rallies with assignments: ${Object.keys(assignments).length} · labels assigned here: ${Object.keys(assignedHere).length}`
-          : 'No data loaded.'}
+{data && rally
+          ? t(
+              'Rally {n} of {total} · identities created: {identities} · rallies with assignments: {assignedRallies} · labels assigned here: {labels}',
+              {
+                n: rallyIdx + 1,
+                total: data.rallies.length,
+                identities: identities.length,
+                assignedRallies: Object.keys(assignments).length,
+                labels: Object.keys(assignedHere).length,
+              },
+            )
+          : t('No data loaded.')}
       </p>
       <div className="cards">
         {rally?.pl.map((player) => {
@@ -487,33 +505,36 @@ export default function Numbers() {
           return (
             <div key={player.id} className={`card ${player.team}`}>
               <h3>
-                {player.id} <span className="done">{idn ? `✓ ${identityLabel(idn)}` : ''}</span>
+                {player.id} <span className="done">{idn ? `✓ ${identityLabel(idn, t)}` : ''}</span>
               </h3>
               <div className="crops">
                 {cs.length > 0 ? (
                   cs.map((c, i) => (
                     <figure key={i}>
-                      <img src={c.url} alt={`${player.id} crop at t=${c.t.toFixed(1)}s`} />
+                      <img src={c.url} alt={t('{player} crop at t={time}s', { player: player.id, time: c.t.toFixed(1) })} />
                       <figcaption>t={c.t.toFixed(1)}s</figcaption>
                     </figure>
                   ))
                 ) : (
-                  <p className="hint">No crops yet: press “Generate crops”.</p>
+                  <p className="hint">{t('No crops yet: press “Generate crops”.')}</p>
                 )}
               </div>
               <div className="suggest">
-                {sug
-                  ? `Suggested: ${identityLabel(sug.identity)} (distance ${sug.distance.toFixed(2)}) — check the crops.`
+{sug
+                  ? t('Suggested: {identity} (distance {distance}) — check the crops.', {
+                      identity: identityLabel(sug.identity, t),
+                      distance: sug.distance.toFixed(2),
+                    })
                   : ''}
               </div>
               <div className="row">
                 <select value={sel} onChange={(e) => setDraft({ sel: e.target.value })}>
-                  <option value="">— new identity —</option>
+                  <option value="">{t('— new identity —')}</option>
                   {identities
                     .filter((x) => x.team === player.team)
                     .map((x) => (
                       <option key={x.id} value={x.id}>
-                        {identityLabel(x)}
+                        {identityLabel(x, t)}
                       </option>
                     ))}
                 </select>
@@ -523,18 +544,18 @@ export default function Numbers() {
                   type="number"
                   min={1}
                   max={99}
-                  placeholder="no."
+                  placeholder={t('no.')}
                   value={draft.num ?? (idn?.number ?? '')}
                   onChange={(e) => setDraft({ num: e.target.value })}
                 />
                 <input
                   type="text"
-                  placeholder="name (optional)"
+                  placeholder={t('name (optional)')}
                   value={draft.name ?? (idn?.name || '')}
                   onChange={(e) => setDraft({ name: e.target.value })}
                 />
                 <button className="primary" onClick={() => confirm(player)}>
-                  Confirm
+                  {t('Confirm')}
                 </button>
               </div>
             </div>

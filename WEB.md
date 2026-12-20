@@ -1,6 +1,17 @@
 # Full web porting — design
 
 Status: chosen by napo 2026-12-20 ("Porting web completo").
+Bilingual IT/EN interface implemented locally 2026-12-20, awaiting
+push approval: flag picker in the sidebar (inline SVG flags — flag
+emoji do not render on Windows/Linux), Italiano/English menu, choice
+persisted in localStorage `vr3d-lang`, default from browser language.
+English is the source language; a typed dictionary keyed by the
+English string supplies Italian for every UI string (completeness
+test extracts t('...') literals and fails on missing keys), touch
+labels from data.json display in the chosen language, exported files
+unchanged. Standalone docs viewer/tools remain Italian-only (out of
+scope). 47/47 tests, docs/app rebuilt, ORT wasm hash unchanged;
+headless switch + reload persistence verified, zero console errors.
 W1 pushed 2026-12-20 (54b5fdc, CI #12 green, app live at `/app/`):
 guided "New match" start, picked File shared into Calibration and
 Rallies, built app committed in `docs/app/`.

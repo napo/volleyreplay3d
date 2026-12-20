@@ -1,4 +1,5 @@
 import { plainError } from '../core/flow';
+import { useI18n } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import {
   STEPS,
@@ -51,6 +52,19 @@ function fmtSeconds(s?: number): string {
   return `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 }
 
+type Translate = (source: string, vars?: Record<string, string | number>) => string;
+
+/** Skipped-rally lines come from core/recon.ts with the number baked in. */
+function translateSkipped(line: string, t: Translate): string {
+  const noPlayers = line.match(/^Rally (\d+): no player detections stored for its window\.$/);
+  if (noPlayers)
+    return t('Rally {n}: no player detections stored for its window.', { n: noPlayers[1] });
+  const failed = line.match(/^Rally (\d+): reconstruction failed \((.*)\)\.$/s);
+  if (failed)
+    return t('Rally {n}: reconstruction failed ({error}).', { n: failed[1], error: failed[2] });
+  return line;
+}
+
 function baseName(dir: string): string {
   return dir.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || dir;
 }
@@ -66,16 +80,14 @@ function sanitize(state: ProjectState): ProjectState {
 }
 
 export default function Processing({ videoFile }: { videoFile: File | null }) {
+  const { t } = useI18n();
   const desktop = platform.kind === 'desktop';
   const [matchDir, setMatchDir] = useState(() => localStorage.getItem(DIR_KEY) ?? '');
   const [project, setProject] = useState<ProjectState | null>(null);
   const [info, setInfo] = useState<ProjectInfo | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
-  const [status, setStatus] = useState(
-    desktop
-      ? 'Enter the match folder path (for example partite/demo) and open the project.'
-      : 'Browser processing (W2-W4): ball, players and reconstruction run locally on the picked video.',
-  );
+  // null = the default hint, derived at render so it follows the language.
+  const [status, setStatus] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [running, setRunning] = useState<StepId | null>(null);
   const [elapsed, setElapsed] = useState(0);
@@ -117,7 +129,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
     }
     if (desktop) {
       platform.writeAppState(dirRef.current, contents).catch((e) =>
-        appendLog(`[app] could not write app.json: ${String(e)}`),
+        appendLog(t('[app] could not write app.json: {error}', { error: String(e) })),
       );
     }
   };
@@ -127,28 +139,33 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
     try {
       const next = await platform.downloadModel(dirRef.current);
       setModel(next);
-      appendLog(`[app] model downloaded and verified: ${next.path}`);
+      appendLog(t('[app] model downloaded and verified: {path}', { path: next.path }));
     } catch (e) {
-      appendLog(`[app] model download failed: ${String(e)}`);
+      appendLog(t('[app] model download failed: {error}', { error: String(e) }));
     } finally {
       setDownloading(false);
     }
   };
 
   const probe = async () => {
-    const t = Number(probeTime);
-    if (!Number.isFinite(t)) return;
+    const time = Number(probeTime);
+    if (!Number.isFinite(time)) return;
     setProbing(true);
     try {
-      const boxes = await platform.detectPersons(dirRef.current, t);
-      appendLog(`[probe] Rust detection at match time ${t}s: ${boxes.length} persons`);
+      const boxes = await platform.detectPersons(dirRef.current, time);
+      appendLog(
+        t('[probe] Rust detection at match time {time}s: {count} persons', {
+          time,
+          count: boxes.length,
+        }),
+      );
       for (const b of boxes) {
         appendLog(
           `[probe]   ${b.x0.toFixed(1)} ${b.y0.toFixed(1)} ${b.x1.toFixed(1)} ${b.y1.toFixed(1)} ${b.score.toFixed(3)}`,
         );
       }
     } catch (e) {
-      appendLog(`[probe] failed: ${String(e)}`);
+      appendLog(t('[probe] failed: {error}', { error: String(e) }));
     } finally {
       setProbing(false);
     }
@@ -159,19 +176,19 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
     if (!dir) return;
     dirRef.current = dir;
     localStorage.setItem(DIR_KEY, dir);
-    setStatus('Opening…');
+    setStatus(t('Opening…'));
     try {
       const found = await platform.projectInfo(dir);
       setInfo(found);
       platform.modelStatus(dir).then(setModel).catch(() => setModel(null));
 
       const notes: string[] = [];
-      if (!found.has_config) notes.push('No config.json in this folder — is it a match folder?');
+      if (!found.has_config) notes.push(t('No config.json in this folder — is it a match folder?'));
       if (found.config) {
         try {
-          notes.push(...configWarnings(JSON.parse(found.config) as MatchConfig));
+          notes.push(...configWarnings(JSON.parse(found.config) as MatchConfig).map((w) => t(w)));
         } catch {
-          notes.push('config.json is not valid JSON.');
+          notes.push(t('config.json is not valid JSON.'));
         }
       }
       setWarnings(notes);
@@ -181,7 +198,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
         try {
           state = sanitize(JSON.parse(found.app_state) as ProjectState);
         } catch {
-          appendLog('[app] app.json is not valid JSON; starting from the files present.');
+          appendLog(t('[app] app.json is not valid JSON; starting from the files present.'));
         }
       }
       if (!state) {
@@ -202,13 +219,17 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
       state.name = state.name || baseName(dir);
       updateProject(state);
       setStatus(
-        `Project ${state.name} open. ` +
-          (found.app_state ? 'State restored from app.json.' : 'State inferred from files present.'),
+        t('Project {name} open. {state}', {
+          name: state.name,
+          state: found.app_state
+            ? t('State restored from app.json.')
+            : t('State inferred from files present.'),
+        }),
       );
     } catch (e) {
       setProject(null);
       projectRef.current = null;
-      setStatus(`Could not open: ${String(e)}`);
+      setStatus(t('Could not open: {error}', { error: String(e) }));
     }
   };
 
@@ -235,14 +256,14 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
       ...current,
       steps: { ...current.steps, [def.id]: { state: 'running' } },
     });
-    appendLog(`\n[app] ${def.title} — python3 ../../pipeline/${def.script}`);
+    appendLog(t('\n[app] {title} — python3 ../../pipeline/{script}', { title: t(def.title), script: def.script }));
     try {
       const res = await platform.runPipelineStep(dirRef.current, def.script, appendLog);
       const seconds = (Date.now() - startedAt.current) / 1000;
       const latest = projectRef.current ?? current;
       if (res.ok) {
         updateProject(completeStep(latest, def.id, seconds));
-        appendLog(`[app] ${def.title} done in ${fmtSeconds(seconds)}.`);
+        appendLog(t('[app] {title} done in {duration}.', { title: t(def.title), duration: fmtSeconds(seconds) }));
         return true;
       }
       if (cancelRequested.current) {
@@ -250,7 +271,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
           ...latest,
           steps: { ...latest.steps, [def.id]: { state: 'todo', note: 'cancelled' } },
         });
-        appendLog(`[app] ${def.title} cancelled.`);
+        appendLog(t('[app] {title} cancelled.', { title: t(def.title) }));
       } else {
         updateProject({
           ...latest,
@@ -259,7 +280,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
             [def.id]: { state: 'failed', seconds, note: 'see log' },
           },
         });
-        appendLog(`[app] ${def.title} FAILED after ${fmtSeconds(seconds)} — see log above.`);
+        appendLog(t('[app] {title} FAILED after {duration} — see log above.', { title: t(def.title), duration: fmtSeconds(seconds) }));
       }
       return false;
     } catch (e) {
@@ -268,7 +289,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
         ...latest,
         steps: { ...latest.steps, [def.id]: { state: 'failed', note: String(e) } },
       });
-      appendLog(`[app] ${def.title} could not start: ${String(e)}`);
+      appendLog(t('[app] {title} could not start: {error}', { title: t(def.title), error: String(e) }));
       return false;
     } finally {
       setRunning(null);
@@ -278,7 +299,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
   const runNext = async () => {
     const def = nextScriptStep();
     if (def) await runStep(def);
-    else setStatus('No script step left to run.');
+    else setStatus(t('No script step left to run.'));
   };
 
   const runAll = async () => {
@@ -287,7 +308,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
     for (;;) {
       const def = nextScriptStep();
       if (!def) {
-        appendLog('[app] All script steps are done.');
+        appendLog(t('[app] All script steps are done.'));
         return;
       }
       if (!(await runStep(def))) return;
@@ -297,7 +318,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
   const cancel = async () => {
     cancelRequested.current = true;
     const was = await platform.cancelStep().catch(() => false);
-    appendLog(was ? '[app] Cancelling…' : '[app] Nothing was running.');
+    appendLog(was ? t('[app] Cancelling…') : t('[app] Nothing was running.'));
   };
 
   const toggleClickStep = (def: StepDef) => {
@@ -336,61 +357,68 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
           padding: .7rem .9rem; height: 300px; overflow: auto; white-space: pre-wrap;
           font-size: .85em; line-height: 1.45; }
       `}</style>
-      <h2>Processing</h2>
+      <h2>{t('Processing')}</h2>
       {!desktop && <WebBall videoFile={videoFile} appendLog={appendLog} />}
       {!desktop && <WebPlayers videoFile={videoFile} appendLog={appendLog} />}
       {!desktop && <WebRecon videoFile={videoFile} appendLog={appendLog} />}
       {!desktop && (
         <p className="warn">
-          The steps below are the desktop Python pipeline, listed for reference.
-          On the web, ball candidates, player detection and reconstruction above
-          run locally in your browser on the picked video.
+          {t('The steps below are the desktop Python pipeline, listed for reference. On the web, ball candidates, player detection and reconstruction above run locally in your browser on the picked video.')}
         </p>
       )}
       <div className="bar">
         <input
           type="text"
-          placeholder="Match folder, e.g. partite/demo"
+          placeholder={t('Match folder, e.g. partite/demo')}
+          aria-label={t('Match folder, e.g. partite/demo')}
           value={matchDir}
           disabled={!desktop || !!running}
           onChange={(e) => setMatchDir(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && openProject()}
         />
         <button disabled={!desktop || !!running || !matchDir.trim()} onClick={openProject}>
-          Open project
+          {t('Open project')}
         </button>
         <button disabled={!desktop || !project || !!running} onClick={runNext}>
-          Run next
+          {t('Run next')}
         </button>
         <button disabled={!desktop || !project || !!running} onClick={runAll}>
-          Run all remaining
+          {t('Run all remaining')}
         </button>
-        {running && <button onClick={cancel}>Cancel</button>}
+        {running && <button onClick={cancel}>{t('Cancel')}</button>}
       </div>
-      <p className="muted">{status}</p>
+      <p className="muted">
+        {status ??
+          (desktop
+            ? t('Enter the match folder path (for example partite/demo) and open the project.')
+            : t('Browser processing (W2-W4): ball, players and reconstruction run locally on the picked video.'))}
+      </p>
       {warnings.map((w) => (
         <p key={w} className="warn">⚠ {w}</p>
       ))}
       {info && (
         <p className="muted">
-          Files: config.json {info.has_config ? '✓' : '—'} · calib.json{' '}
-          {info.has_calib ? '✓' : '—'} · rallies.csv {info.has_rallies ? '✓' : '—'} ·
-          numeri.json {info.has_numbers ? '✓' : '—'}
+          {t('Files: config.json {config} · calib.json {calib} · rallies.csv {rallies} · numeri.json {numbers}', {
+            config: info.has_config ? '✓' : '—',
+            calib: info.has_calib ? '✓' : '—',
+            rallies: info.has_rallies ? '✓' : '—',
+            numbers: info.has_numbers ? '✓' : '—',
+          })}
         </p>
       )}
       {desktop && info && model && (
         <p className="muted">
-          Person-detection model (YOLOX-s):{' '}
+          {t('Person-detection model (YOLOX-s):')}{' '}
           {model.present ? (
-            <>present in the match folder ✓</>
+            <>{t('present in the match folder ✓')}</>
           ) : (
             <>
-              not downloaded yet. One click fetches it from the official Megvii
-              release ({(model.bytes / 1e6).toFixed(1)} MB, licence {model.licence}),
-              verifies its SHA-256, and saves it in the match folder. Nothing is
-              downloaded until you click.{' '}
+              {t('not downloaded yet. One click fetches it from the official Megvii release ({size} MB, licence {licence}), verifies its SHA-256, and saves it in the match folder. Nothing is downloaded until you click.', {
+                size: (model.bytes / 1e6).toFixed(1),
+                licence: model.licence,
+              })}{' '}
               <button disabled={downloading} onClick={downloadModel}>
-                {downloading ? 'Downloading…' : 'Download model'}
+                {downloading ? t('Downloading…') : t('Download model')}
               </button>
             </>
           )}
@@ -398,15 +426,16 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
       )}
       {desktop && info && model?.present && (
         <div className="bar">
-          <span className="muted">Parity probe at match time (s):</span>
+          <span className="muted">{t('Parity probe at match time (s):')}</span>
           <input
             type="text"
             style={{ flex: '0 1 110px' }}
+            aria-label={t('Parity probe at match time (s):')}
             value={probeTime}
             onChange={(e) => setProbeTime(e.target.value)}
           />
           <button disabled={probing} onClick={probe}>
-            {probing ? 'Detecting…' : 'Detect persons (Rust)'}
+            {probing ? t('Detecting…') : t('Detect persons (Rust)')}
           </button>
         </div>
       )}
@@ -418,19 +447,19 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
             return (
               <tr key={def.id}>
                 <td>
-                  {def.title}
+                  {t(def.title)}
                   {def.script && <div className="muted">{def.script}</div>}
-                  {!def.script && <div className="muted">click step</div>}
+                  {!def.script && <div className="muted">{t('click step')}</div>}
                 </td>
                 <td>
-                  <span className={`badge ${state}`}>{BADGE[state]}</span>
+                  <span className={`badge ${state}`}>{t(BADGE[state])}</span>
                   {state === 'running' && running === def.id && (
                     <span className="muted"> {fmtSeconds(elapsed)}</span>
                   )}
                   {state !== 'running' && entry?.seconds != null && (
                     <span className="muted"> {fmtSeconds(entry.seconds)}</span>
                   )}
-                  {entry?.note && <div className="muted">{entry.note}</div>}
+                  {entry?.note && <div className="muted">{t(entry.note)}</div>}
                 </td>
                 <td>
                   {def.script ? (
@@ -438,11 +467,11 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
                       disabled={!desktop || !project || !!running}
                       onClick={() => runStep(def)}
                     >
-                      Run
+                      {t('Run')}
                     </button>
                   ) : (
                     <button disabled={!project || !!running} onClick={() => toggleClickStep(def)}>
-                      {state === 'done' ? 'Mark todo' : 'Mark done'}
+                      {state === 'done' ? t('Mark todo') : t('Mark done')}
                     </button>
                   )}
                 </td>
@@ -451,7 +480,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
           })}
         </tbody>
       </table>
-      <pre ref={logRef}>{log.length ? log.join('\n') : 'Pipeline log will appear here.'}</pre>
+      <pre ref={logRef}>{log.length ? log.join('\n') : t('Pipeline log will appear here.')}</pre>
     </section>
   );
 }
@@ -499,6 +528,7 @@ function WebBall({
   videoFile: File | null;
   appendLog: (line: string) => void;
 }) {
+  const { t } = useI18n();
   const rally = firstRallyWindow();
   const [start, setStart] = useState(rally ? String(Math.round(rally.start)) : '0');
   const [end, setEnd] = useState(rally ? String(Math.round(rally.end)) : '60');
@@ -531,21 +561,25 @@ function WebBall({
         t1 - t0 > 20
           ? backgroundSampleTimes(t0, t1)
           : Array.from({ length: 60 }, (_, i) => t0 + (i * (t1 - t0)) / 59);
-      setProgress({ done: 0, total: bgTimes.length, phase: 'background frames' });
+      setProgress({ done: 0, total: bgTimes.length, phase: t('background frames') });
       const bgBatch = await extractFrames(videoFile, bgTimes, {
         signal: abort.signal,
-        onProgress: (done, total) => setProgress({ done, total, phase: 'background frames' }),
+        onProgress: (done, total) => setProgress({ done, total, phase: t('background frames') }),
       });
       const bg = medianBackground(bgBatch.frames, bgBatch.width, bgBatch.height);
       const thr = thresholdMap(bg, bgBatch.width, bgBatch.height);
       appendLog(
-        `[web] median background from ${bgBatch.frames.length} frames (${bgBatch.width}x${bgBatch.height})`,
+        t('[web] median background from {count} frames ({width}x{height})', {
+          count: bgBatch.frames.length,
+          width: bgBatch.width,
+          height: bgBatch.height,
+        }),
       );
 
       const fps = 30;
       const count = Math.max(1, Math.round((t1 - t0) * fps));
       const times = Array.from({ length: count }, (_, i) => t0 + i / fps);
-      setProgress({ done: 0, total: count, phase: 'ball candidates' });
+      setProgress({ done: 0, total: count, phase: t('ball candidates') });
       const perFrame: { t: number; balls: number[][]; blobs: number[][] }[] = [];
       let candidates = 0;
       let blobsTotal = 0;
@@ -571,7 +605,7 @@ function WebBall({
         prev1 = item.frame;
         done++;
         if (done % 15 === 0 || done === count) {
-          setProgress({ done, total: count, phase: 'ball candidates' });
+          setProgress({ done, total: count, phase: t('ball candidates') });
           // Yield so progress paints and Cancel stays clickable.
           await new Promise((r) => setTimeout(r, 0));
         }
@@ -595,17 +629,22 @@ function WebBall({
       };
       setSummary(result);
       appendLog(
-        `[web] ball candidates: ${candidates} in ${count} frames ` +
-          `(${(candidates / count).toFixed(2)}/frame), ${blobsTotal} person blobs, ` +
-          `${seconds.toFixed(1)} s (${(count / seconds).toFixed(1)} frames/s effective)`,
+        t('[web] ball candidates: {candidates} in {frames} frames ({perFrame}/frame), {blobs} person blobs, {seconds} s ({fps} frames/s effective)', {
+          candidates,
+          frames: count,
+          perFrame: (candidates / count).toFixed(2),
+          blobs: blobsTotal,
+          seconds: seconds.toFixed(1),
+          fps: (count / seconds).toFixed(1),
+        }),
       );
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') {
-        appendLog('[web] ball candidates cancelled.');
-        setError(plainError('Cancelled.'));
+        appendLog(t('[web] ball candidates cancelled.'));
+        setError(t(plainError('Cancelled.')));
       } else {
-        setError(plainError(String(e instanceof Error ? e.message : e)));
-        appendLog(`[web] ball candidates failed: ${String(e)}`);
+        setError(t(plainError(String(e instanceof Error ? e.message : e))));
+        appendLog(t('[web] ball candidates failed: {error}', { error: String(e) }));
       }
     } finally {
       setRunningBall(false);
@@ -617,32 +656,34 @@ function WebBall({
   if (!videoFile) {
     return (
       <p className="warn">
-        Pick your match video on the Projects screen first; then ball candidates
-        can run here, entirely in your browser.
+        {t('Pick your match video on the Projects screen first; then ball candidates can run here, entirely in your browser.')}
       </p>
     );
   }
   return (
     <div>
       <p className="muted">
-        Ball candidates in the browser (W2) on <code>{videoFile.name}</code>: median
-        background, then every frame of the segment at 30 fps, same differencing as
-        the desktop pipeline. Segment in file seconds
-        {rally ? ' (prefilled with your first marked rally)' : ' (default: first minute)'}.
-        Seeking is slow: expect well under real time on a whole set.
+        {t('Ball candidates in the browser (W2) on {file}: median background, then every frame of the segment at 30 fps, same differencing as the desktop pipeline. Segment in file seconds{rally}. Seeking is slow: expect well under real time on a whole set.', {
+          file: videoFile.name,
+          rally: rally
+            ? t(' (prefilled with your first marked rally)')
+            : t(' (default: first minute)'),
+        })}
       </p>
       <div className="bar">
-        <span className="muted">from</span>
+        <span className="muted">{t('from')}</span>
         <input type="text" style={{ flex: '0 1 80px' }} value={start}
+          aria-label={t('Segment start (s)')}
           disabled={runningBall} onChange={(e) => setStart(e.target.value)} />
-        <span className="muted">to</span>
+        <span className="muted">{t('to')}</span>
         <input type="text" style={{ flex: '0 1 80px' }} value={end}
+          aria-label={t('Segment end (s)')}
           disabled={runningBall} onChange={(e) => setEnd(e.target.value)} />
         <span className="muted">s</span>
         <button disabled={runningBall} onClick={run}>
-          {runningBall ? 'Finding…' : 'Find ball candidates (browser)'}
+          {runningBall ? t('Finding…') : t('Find ball candidates (browser)')}
         </button>
-        {runningBall && <button onClick={() => abortRef.current?.abort()}>Cancel</button>}
+        {runningBall && <button onClick={() => abortRef.current?.abort()}>{t('Cancel')}</button>}
       </div>
       {progress && (
         <p className="muted">
@@ -653,14 +694,21 @@ function WebBall({
       {error && <p className="warn">{error}</p>}
       {summary && (
         <p>
-          Done: <b>{summary.candidates} ball candidates</b> in {summary.frames} frames (
-          {(summary.candidates / summary.frames).toFixed(2)}/frame), {summary.blobs} person
-          blobs, {summary.width}x{summary.height}, segment {summary.start}–{summary.end} s, in{' '}
-          {summary.seconds.toFixed(1)} s ({(summary.frames / summary.seconds).toFixed(1)}{' '}
-          frames/s effective).{' '}
+          {t('Done:')} <b>{t('{candidates} ball candidates', { candidates: summary.candidates })}</b>{' '}
+          {t('in {frames} frames ({perFrame}/frame), {blobs} person blobs, {width}x{height}, segment {start}–{end} s, in {seconds} s ({fps} frames/s effective).', {
+            frames: summary.frames,
+            perFrame: (summary.candidates / summary.frames).toFixed(2),
+            blobs: summary.blobs,
+            width: summary.width,
+            height: summary.height,
+            start: summary.start,
+            end: summary.end,
+            seconds: summary.seconds.toFixed(1),
+            fps: (summary.frames / summary.seconds).toFixed(1),
+          })}{' '}
           {summary.stored
-            ? 'Saved in this browser for the reconstruction phase.'
-            : 'Too large for browser storage: summary only, candidates not saved.'}
+            ? t('Saved in this browser for the reconstruction phase.')
+            : t('Too large for browser storage: summary only, candidates not saved.')}
         </p>
       )}
     </div>
@@ -697,6 +745,7 @@ function WebPlayers({
   videoFile: File | null;
   appendLog: (line: string) => void;
 }) {
+  const { t } = useI18n();
   const rally = firstRallyWindow();
   const [start, setStart] = useState(rally ? String(Math.round(rally.start)) : '0');
   const [end, setEnd] = useState(rally ? String(Math.round(rally.end)) : '60');
@@ -719,9 +768,9 @@ function WebPlayers({
         setProgress({ done: received, total }),
       );
       setModelReady(true);
-      appendLog('[web] YOLOX model downloaded, SHA-256 verified, cached in this browser.');
+      appendLog(t('[web] YOLOX model downloaded, SHA-256 verified, cached in this browser.'));
     } catch (e) {
-      setError(plainError(String(e instanceof Error ? e.message : e)));
+      setError(t(plainError(String(e instanceof Error ? e.message : e))));
     } finally {
       setBusy('');
       setProgress(null);
@@ -734,9 +783,9 @@ function WebPlayers({
     try {
       await cacheModel(await file.arrayBuffer());
       setModelReady(true);
-      appendLog('[web] YOLOX model verified (SHA-256) and cached in this browser.');
+      appendLog(t('[web] YOLOX model verified (SHA-256) and cached in this browser.'));
     } catch (e) {
-      setError(plainError(String(e instanceof Error ? e.message : e)));
+      setError(t(plainError(String(e instanceof Error ? e.message : e))));
     } finally {
       setBusy('');
     }
@@ -802,17 +851,23 @@ function WebPlayers({
         frames: count, persons, seconds, width, height, start: t0, end: t1, stored,
       });
       appendLog(
-        `[web] persons: ${persons} in ${count} frames (${(persons / count).toFixed(2)}/frame) ` +
-          `at 6 fps, ${seconds.toFixed(1)} s (${(count / seconds).toFixed(2)} frames/s effective), ` +
-          `${threadState.threads} WASM thread(s), cross-origin isolated: ${threadState.isolated}`,
+        t('[web] persons: {persons} in {frames} frames ({perFrame}/frame) at 6 fps, {seconds} s ({fps} frames/s effective), {threads} WASM thread(s), cross-origin isolated: {isolated}', {
+          persons,
+          frames: count,
+          perFrame: (persons / count).toFixed(2),
+          seconds: seconds.toFixed(1),
+          fps: (count / seconds).toFixed(2),
+          threads: threadState.threads,
+          isolated: threadState.isolated ? t('yes') : t('no'),
+        }),
       );
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') {
-        appendLog('[web] player detection cancelled.');
-        setError(plainError('Cancelled.'));
+        appendLog(t('[web] player detection cancelled.'));
+        setError(t(plainError('Cancelled.')));
       } else {
-        setError(plainError(String(e instanceof Error ? e.message : e)));
-        appendLog(`[web] player detection failed: ${String(e)}`);
+        setError(t(plainError(String(e instanceof Error ? e.message : e))));
+        appendLog(t('[web] player detection failed: {error}', { error: String(e) }));
       }
     } finally {
       setBusy('');
@@ -825,32 +880,27 @@ function WebPlayers({
   return (
     <div>
       <p className="muted">
-        Player detection in the browser (W3) on <code>{videoFile.name}</code>: YOLOX-s
-        person model at 6 fps, same tiles/decode/NMS and jersey colours as the desktop
-        pipeline. WASM threads run when this page is cross-origin isolated (a service
-        worker adds the headers GitHub Pages cannot; first visit reloads once),
-        otherwise it falls back to one thread — either way expect well under real time.
+        {t('Player detection in the browser (W3) on {file}: YOLOX-s person model at 6 fps, same tiles/decode/NMS and jersey colours as the desktop pipeline. WASM threads run when this page is cross-origin isolated (a service worker adds the headers GitHub Pages cannot; first visit reloads once), otherwise it falls back to one thread — either way expect well under real time.', { file: videoFile.name })}
       </p>
       {modelReady === false && (
         <div>
           <p className="muted">
-            The model is not in this browser yet. It is the official Megvii YOLOX-s
-            file, {(MODEL_BYTES / 1e6).toFixed(1)} MB, licence {MODEL_LICENCE}, from{' '}
-            <code>{MODEL_URL}</code>. Nothing downloads until you click; the file is
-            verified against SHA-256 <code>{MODEL_SHA256.slice(0, 12)}…</code> and
-            cached in this browser for every match. GitHub usually blocks direct
-            browser downloads of release files, so the guided route may be needed:
-            download the file from the link, then pick it here.
+            {t('The model is not in this browser yet. It is the official Megvii YOLOX-s file, {size} MB, licence {licence}, from {url}. Nothing downloads until you click; the file is verified against SHA-256 {sha}… and cached in this browser for every match. GitHub usually blocks direct browser downloads of release files, so the guided route may be needed: download the file from the link, then pick it here.', {
+              size: (MODEL_BYTES / 1e6).toFixed(1),
+              licence: MODEL_LICENCE,
+              url: MODEL_URL,
+              sha: MODEL_SHA256.slice(0, 12),
+            })}
           </p>
           <div className="bar">
             <button disabled={!!busy} onClick={tryDownload}>
-              {busy === 'download' ? 'Downloading…' : 'Download model (one click)'}
+              {busy === 'download' ? t('Downloading…') : t('Download model (one click)')}
             </button>
             <a href={MODEL_URL} target="_blank" rel="noreferrer">
-              Official download link
+              {t('Official download link')}
             </a>
             <label className="muted">
-              Pick downloaded yolox_s.onnx{' '}
+              {t('Pick downloaded yolox_s.onnx')}{' '}
               <input
                 type="file"
                 accept=".onnx"
@@ -863,25 +913,27 @@ function WebPlayers({
       )}
       {modelReady && (
         <div className="bar">
-          <span className="muted">from</span>
+          <span className="muted">{t('from')}</span>
           <input type="text" style={{ flex: '0 1 80px' }} value={start}
+            aria-label={t('Segment start (s)')}
             disabled={!!busy} onChange={(e) => setStart(e.target.value)} />
-          <span className="muted">to</span>
+          <span className="muted">{t('to')}</span>
           <input type="text" style={{ flex: '0 1 80px' }} value={end}
+            aria-label={t('Segment end (s)')}
             disabled={!!busy} onChange={(e) => setEnd(e.target.value)} />
           <span className="muted">s</span>
           <button disabled={!!busy} onClick={run}>
-            {busy === 'detect' ? 'Detecting…' : 'Detect persons (browser)'}
+            {busy === 'detect' ? t('Detecting…') : t('Detect persons (browser)')}
           </button>
           {busy === 'detect' && (
-            <button onClick={() => abortRef.current?.abort()}>Cancel</button>
+            <button onClick={() => abortRef.current?.abort()}>{t('Cancel')}</button>
           )}
-          <span className="muted">model cached ✓</span>
+          <span className="muted">{t('model cached ✓')}</span>
         </div>
       )}
       {progress && (
         <p className="muted">
-          {busy === 'download' ? 'downloading model' : 'detecting persons'}:{' '}
+          {busy === 'download' ? t('downloading model') : t('detecting persons')}:{' '}
           {progress.done}/{progress.total}{' '}
           <progress value={progress.done} max={progress.total} />
         </p>
@@ -889,15 +941,22 @@ function WebPlayers({
       {error && <p className="warn">{error}</p>}
       {summary && (
         <p>
-          Done: <b>{summary.persons} person detections</b> in {summary.frames} frames (
-          {(summary.persons / summary.frames).toFixed(2)}/frame) at 6 fps,{' '}
-          {summary.width}x{summary.height}, segment {summary.start}–{summary.end} s, in{' '}
-          {summary.seconds.toFixed(1)} s ({(summary.frames / summary.seconds).toFixed(2)}{' '}
-          frames/s effective, {summary.threads} WASM thread(s), cross-origin isolated:{' '}
-          {summary.isolated ? 'yes' : 'no'}).{' '}
+          {t('Done:')} <b>{t('{persons} person detections', { persons: summary.persons })}</b>{' '}
+          {t('in {frames} frames ({perFrame}/frame) at 6 fps, {width}x{height}, segment {start}–{end} s, in {seconds} s ({fps} frames/s effective, {threads} WASM thread(s), cross-origin isolated: {isolated}).', {
+            frames: summary.frames,
+            perFrame: (summary.persons / summary.frames).toFixed(2),
+            width: summary.width,
+            height: summary.height,
+            start: summary.start,
+            end: summary.end,
+            seconds: summary.seconds.toFixed(1),
+            fps: (summary.frames / summary.seconds).toFixed(2),
+            threads: summary.threads,
+            isolated: summary.isolated ? t('yes') : t('no'),
+          })}{' '}
           {summary.stored
-            ? 'Boxes and jersey colours saved in this browser for the reconstruction phase.'
-            : 'Too large for browser storage: summary only, detections not saved.'}
+            ? t('Boxes and jersey colours saved in this browser for the reconstruction phase.')
+            : t('Too large for browser storage: summary only, detections not saved.')}
         </p>
       )}
     </div>
@@ -929,6 +988,7 @@ function WebRecon({
   videoFile: File | null;
   appendLog: (line: string) => void;
 }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState('');
   const [quality, setQuality] = useState<RallyQuality[] | null>(null);
@@ -965,7 +1025,11 @@ function WebRecon({
       if (segEnd - segStart < 2)
         throw new Error('Ball and player segments barely overlap; run both on the same segment.');
       appendLog(
-        `[web] reconstructing segment ${segStart.toFixed(1)}-${segEnd.toFixed(1)} s (file time), offset ${offset} s`,
+        t('[web] reconstructing segment {start}-{end} s (file time), offset {offset} s', {
+          start: segStart.toFixed(1),
+          end: segEnd.toFixed(1),
+          offset,
+        }),
       );
 
       // Ball candidate frames in calibration pixels, segment frame numbers.
@@ -988,13 +1052,13 @@ function WebRecon({
           ]),
         };
       }
-      setProgress('linking ball flights…');
+      setProgress(t('linking ball flights…'));
       await new Promise((r) => setTimeout(r, 0));
       const flights = computeFlights(cal, candFrames, (done, total) => {
         if (cancelRef.current) throw new Error('Cancelled.');
-        setProgress(`linking ball flights… ${done}/${total} frames`);
+        setProgress(t('linking ball flights… {done}/{total} frames', { done, total }));
       });
-      appendLog(`[web] ${flights.length} ball flights linked`);
+      appendLog(t('[web] {count} ball flights linked', { count: flights.length }));
 
       // Player detections per rally window, calibration pixels.
       const psx = cal.width / players.width;
@@ -1016,7 +1080,7 @@ function WebRecon({
         if (frames.length >= 3) byRally.set(ri, frames);
       });
 
-      setProgress('reconstructing rallies…');
+      setProgress(t('reconstructing rallies…'));
       await new Promise((r) => setTimeout(r, 0));
       const { data, quality: q, skipped: sk } = exportData(
         {
@@ -1031,24 +1095,36 @@ function WebRecon({
         offset,
         (done, total) => {
           if (cancelRef.current) throw new Error('Cancelled.');
-          setProgress(`reconstructing rallies… ${done}/${total}`);
+          setProgress(t('reconstructing rallies… {done}/{total}', { done, total }));
         },
       );
       const seconds = (performance.now() - started) / 1000;
       await idbPut('vr3d-reconstruction', {
         data, quality: q, createdAt: new Date().toISOString(),
-      }).catch(() => appendLog('[web] reconstruction too large for IndexedDB; download it.'));
+      }).catch(() => appendLog(t('[web] reconstruction too large for IndexedDB; download it.')));
       setResult(data);
       setQuality(q);
       setSkipped(sk);
       appendLog(
-        `[web] reconstruction done in ${seconds.toFixed(1)} s: ${q.length} rallies, ` +
-          q.map((r) => `#${r.index + 1} obs ${r.obs}% est ${r.est}% lost ${r.lost}%`).join('; '),
+        t('[web] reconstruction done in {seconds} s: {count} rallies, {quality}', {
+          seconds: seconds.toFixed(1),
+          count: q.length,
+          quality: q
+            .map((r) =>
+              t('#{n} obs {obs}% est {est}% lost {lost}%', {
+                n: r.index + 1,
+                obs: r.obs,
+                est: r.est,
+                lost: r.lost,
+              }),
+            )
+            .join('; '),
+        }),
       );
     } catch (e) {
       const message = String(e instanceof Error ? e.message : e);
-      setError(plainError(message));
-      appendLog(`[web] reconstruction failed: ${message}`);
+      setError(t(plainError(message)));
+      appendLog(t('[web] reconstruction failed: {error}', { error: t(message) }));
     } finally {
       setBusy(false);
       setProgress('');
@@ -1069,37 +1145,32 @@ function WebRecon({
   return (
     <div>
       <p className="muted">
-        Reconstruction in the browser (W4): joins the saved ball candidates and
-        player detections with your calibration and marked rallies into the same
-        data.json the desktop pipeline writes — flights, contacts, touch types,
-        observed/estimated/lost quality per rally. Team assignment near the net
-        uses the red-vs-non-red jersey rule tuned to the demo gym; block
-        detection is weak, as on desktop.
+        {t('Reconstruction in the browser (W4): joins the saved ball candidates and player detections with your calibration and marked rallies into the same data.json the desktop pipeline writes — flights, contacts, touch types, observed/estimated/lost quality per rally. Team assignment near the net uses the red-vs-non-red jersey rule tuned to the demo gym; block detection is weak, as on desktop.')}
       </p>
       <div className="bar">
         <button disabled={busy} onClick={run}>
-          {busy ? 'Reconstructing…' : 'Reconstruct (browser)'}
+          {busy ? t('Reconstructing…') : t('Reconstruct (browser)')}
         </button>
-        {busy && <button onClick={() => { cancelRef.current = true; }}>Cancel</button>}
-        {result !== null && <button onClick={download}>Download data.json</button>}
+        {busy && <button onClick={() => { cancelRef.current = true; }}>{t('Cancel')}</button>}
+        {result !== null && <button onClick={download}>{t('Download data.json')}</button>}
         {result !== null && (
-          <span className="muted">saved — open it from the 3D replay screen</span>
+          <span className="muted">{t('saved — open it from the 3D replay screen')}</span>
         )}
       </div>
       {progress && <p className="muted">{progress}</p>}
       {error && <p className="warn">{error}</p>}
       {skipped.map((s) => (
-        <p key={s} className="warn">{s}</p>
+        <p key={s} className="warn">{translateSkipped(s, t)}</p>
       ))}
       {quality && (
         <table>
           <tbody>
             {quality.map((r) => (
               <tr key={r.index}>
-                <td>Rally {r.index + 1}</td>
-                <td>ball observed {r.obs}% · estimated {r.est}% · lost {r.lost}%</td>
-                <td>players {r.players} ({r.pl}% observed)</td>
-                <td>{r.events} events</td>
+                <td>{t('Rally {n}', { n: r.index + 1 })}</td>
+                <td>{t('ball observed {obs}% · estimated {est}% · lost {lost}%', { obs: r.obs, est: r.est, lost: r.lost })}</td>
+                <td>{t('players {players} ({percent}% observed)', { players: r.players, percent: r.pl })}</td>
+                <td>{t('{events} events', { events: r.events })}</td>
               </tr>
             ))}
           </tbody>

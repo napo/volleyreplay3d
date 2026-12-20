@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { calibrate, projectPoint, cameraPosition, type CalibParams, type CalibResult, type Vec2, type Vec3 } from '../core/calibSolver';
+import { useI18n } from './i18n';
 
 interface CataloguePoint {
   id: string;
@@ -55,6 +56,7 @@ interface LoadedCalib {
 }
 
 export default function Calibration({ videoFile = null }: { videoFile?: File | null }) {
+  const { t } = useI18n();
   const [img, setImg] = useState<HTMLImageElement | HTMLCanvasElement | null>(null);
   const [size, setSize] = useState<[number, number]>([0, 0]);
   const [pts, setPts] = useState<Record<string, Vec2>>({});
@@ -415,14 +417,38 @@ export default function Calibration({ videoFile = null }: { videoFile?: File | n
   };
   const mapP = (x: number, y: number) => mapXY([x, y, 0]).join(',');
 
+  // solveError / model strings come from core/calibSolver (or a loaded
+  // calib.json): t() at display time, stored values unchanged. Their
+  // exact English strings live in core/i18nItCalibration.ts.
   const status = !img
-    ? 'No image loaded.'
+    ? t('No image loaded.')
     : solved
-      ? `Mean error ${solved.rms.toFixed(2)} px over ${pointCount} points · ${solved.model} · focal ${Math.round(solved.params.f)} px · camera ${solved.camera[2].toFixed(1)} m above the floor (x ${solved.camera[0].toFixed(1)}, y ${solved.camera[1].toFixed(1)})`
+      ? t('Mean error {rms} px over {n} points · {model} · focal {f} px · camera {z} m above the floor (x {x}, y {y})', {
+          rms: solved.rms.toFixed(2),
+          n: pointCount,
+          model: t(solved.model),
+          f: Math.round(solved.params.f),
+          z: solved.camera[2].toFixed(1),
+          x: solved.camera[0].toFixed(1),
+          y: solved.camera[1].toFixed(1),
+        })
       : loaded
-        ? `Loaded calib.json${loaded.rms !== null ? ` · RMS ${loaded.rms.toFixed(2)} px` : ''} · ${loaded.model} · focal ${Math.round(loaded.params.f)} px — check the redrawn court against the lines.`
-        : solveError ||
-          `Points: ${pointCount} (${groundCount} on the ground). At least 6 are needed, 4 of them on the ground.`;
+        ? loaded.rms !== null
+          ? t('Loaded calib.json · RMS {rms} px · {model} · focal {f} px — check the redrawn court against the lines.', {
+              rms: loaded.rms.toFixed(2),
+              model: t(loaded.model),
+              f: Math.round(loaded.params.f),
+            })
+          : t('Loaded calib.json · {model} · focal {f} px — check the redrawn court against the lines.', {
+              model: t(loaded.model),
+              f: Math.round(loaded.params.f),
+            })
+        : solveError
+          ? t(solveError)
+          : t('Points: {n} ({g} on the ground). At least 6 are needed, 4 of them on the ground.', {
+              n: pointCount,
+              g: groundCount,
+            });
 
   return (
     <section className="calib">
@@ -462,13 +488,13 @@ export default function Calibration({ videoFile = null }: { videoFile?: File | n
       <div>
         <div className="bar">
           <label>
-            Frame or video{' '}
+            {t('Frame or video')}{' '}
             <input type="file" accept="image/*,video/*" onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
           </label>
           {hasVideo && (
             <span>
               <label>
-                second{' '}
+                {t('second')}{' '}
                 <input type="number" min={0} step={0.5} value={videoTime}
                   onChange={(e) => setVideoTime(+e.target.value)} />
               </label>{' '}
@@ -476,12 +502,12 @@ export default function Calibration({ videoFile = null }: { videoFile?: File | n
                 const v = videoRef.current;
                 if (v) v.currentTime = Math.min(videoTime, Math.max(0, v.duration - 0.1));
               }}>
-                Use this frame
+                {t('Use this frame')}
               </button>
             </span>
           )}
           <label>
-            Saved points / calib.json{' '}
+            {t('Saved points / calib.json')}{' '}
             <input type="file" accept=".json,application/json"
               onChange={(e) => e.target.files?.[0] && onLoadCalib(e.target.files[0])} />
           </label>
@@ -489,9 +515,9 @@ export default function Calibration({ videoFile = null }: { videoFile?: File | n
         <div className="stage">
           {!img && (
             <div className="empty">
-              <p><b>How to use.</b> {videoFile ? <>A frame from <code>{videoFile.name}</code> (picked on the Projects screen) is loaded automatically; change the second above if the lines are covered. You can also load a different frame or video here.</> : 'Load a frame from the video (or the video itself: pick a moment when the lines are free of players).'}</p>
-              <p>Choose a point from the list on the right and click where it is in the image. After each click the tool moves to the next point. Skip points you cannot see. You can drag a point to correct it, or nudge it with the arrow keys.</p>
-              <p>At least 4 ground points and 6 in total are needed; net points fix the focal length. With 8 or more points, lens distortion is estimated too. When the solve succeeds, the court is redrawn over the image: if the lines match, save <code>calib.json</code>.</p>
+              <p><b>{t('How to use.')}</b> {videoFile ? t('A frame from {name} (picked on the Projects screen) is loaded automatically; change the second above if the lines are covered. You can also load a different frame or video here.', { name: videoFile.name }) : t('Load a frame from the video (or the video itself: pick a moment when the lines are free of players).')}</p>
+              <p>{t('Choose a point from the list on the right and click where it is in the image. After each click the tool moves to the next point. Skip points you cannot see. You can drag a point to correct it, or nudge it with the arrow keys.')}</p>
+              <p>{t('At least 4 ground points and 6 in total are needed; net points fix the focal length. With 8 or more points, lens distortion is estimated too. When the solve succeeds, the court is redrawn over the image: if the lines match, save {file}.', { file: 'calib.json' })}</p>
             </div>
           )}
           <canvas
@@ -503,50 +529,50 @@ export default function Calibration({ videoFile = null }: { videoFile?: File | n
             onPointerUp={onPointerUp}
           />
         </div>
-        <p className="status">{error ? <span className="err">{error}</span> : status}</p>
+        <p className="status">{error ? <span className="err">{t(error)}</span> : status}</p>
         {solved && !cat.some((c) => pts[c.id] && c.world[2] > 0) && (
           <p className="status" style={{ color: '#f0a44b' }}>
-            No point at height: add the net to fix the focal length better.
+            {t('No point at height: add the net to fix the focal length better.')}
           </p>
         )}
       </div>
       <aside>
-        <h3>Loupe</h3>
+        <h3>{t('Loupe')}</h3>
         <canvas ref={loupeRef} className="loupe" width={320} height={200} />
-        <h3>Settings</h3>
+        <h3>{t('Settings')}</h3>
         <div className="row">
-          <label htmlFor="calib-view">The camera is</label>
+          <label htmlFor="calib-view">{t('The camera is')}</label>
           <select id="calib-view" value={view} onChange={(e) => setView(e.target.value as View)}>
-            <option value="side">at the side of the court</option>
-            <option value="end">behind a baseline</option>
+            <option value="side">{t('at the side of the court')}</option>
+            <option value="end">{t('behind a baseline')}</option>
           </select>
         </div>
         <div className="row">
-          <label htmlFor="calib-neth">Net height</label>
+          <label htmlFor="calib-neth">{t('Net height')}</label>
           <select
             id="calib-neth"
             value={[2.24, 2.43, 2.15, 2.35].includes(netHeight) ? String(netHeight) : 'custom'}
             onChange={(e) => e.target.value !== 'custom' && setNetHeight(+e.target.value)}
           >
-            <option value="2.24">2.24 m (women)</option>
-            <option value="2.43">2.43 m (men)</option>
-            <option value="2.15">2.15 m (U14 F)</option>
-            <option value="2.35">2.35 m (U16 M)</option>
-            <option value="custom">custom…</option>
+            <option value="2.24">{t('2.24 m (women)')}</option>
+            <option value="2.43">{t('2.43 m (men)')}</option>
+            <option value="2.15">{t('2.15 m (U14 F)')}</option>
+            <option value="2.35">{t('2.35 m (U16 M)')}</option>
+            <option value="custom">{t('custom…')}</option>
           </select>
           <input
             type="number" step={0.01} min={1.5} max={3} value={netHeight}
-            aria-label="Net height in metres"
+            aria-label={t('Net height in metres')}
             onChange={(e) => setNetHeight(+e.target.value)}
           />
         </div>
         <div className="row">
           <label>
             <input type="checkbox" checked={basket} onChange={(e) => setBasket(e.target.checked)} />{' '}
-            Also show basketball court points (FIBA, centred on the volleyball court)
+            {t('Also show basketball court points (FIBA, centred on the volleyball court)')}
           </label>
         </div>
-        <h3>Point diagram (camera at the bottom)</h3>
+        <h3>{t('Point diagram (camera at the bottom)')}</h3>
         <svg className="map" viewBox="0 0 320 190">
           <polygon
             points={`${mapP(-4.5, -9)} ${mapP(-4.5, 9)} ${mapP(4.5, 9)} ${mapP(4.5, -9)}`}
@@ -572,10 +598,10 @@ export default function Calibration({ videoFile = null }: { videoFile?: File | n
             );
           })}
           <text x={160} y={186} textAnchor="middle" fontSize={9} fill="#93a0b8">
-            ▲ camera {view === 'side' ? 'at the side' : 'behind the baseline'}
+            {view === 'side' ? t('▲ camera at the side') : t('▲ camera behind the baseline')}
           </text>
         </svg>
-        <h3>Points</h3>
+        <h3>{t('Points')}</h3>
         <div>
           {cat.map((c, i) => {
             const done = !!pts[c.id];
@@ -588,7 +614,7 @@ export default function Calibration({ videoFile = null }: { videoFile?: File | n
               <button key={c.id} className={`pt ${done ? 'done' : ''}`} aria-current={sel === c.id}
                 onClick={() => setSel(c.id)}>
                 <span className="n">{i + 1}</span>
-                <span>{c.name}</span>
+                <span>{t(c.name)}</span>
                 <span className="r">{r}</span>
               </button>
             );
@@ -596,29 +622,28 @@ export default function Calibration({ videoFile = null }: { videoFile?: File | n
         </div>
         <div className="row">
           <button className="act" onClick={() => sel && setPts((p) => { const q = { ...p }; delete q[sel]; return q; })}>
-            Remove selected point
+            {t('Remove selected point')}
           </button>
           <button className="act" onClick={() => { setPts({}); setSel(cat[0].id); setLoaded(null); }}>
-            Remove all
+            {t('Remove all')}
           </button>
         </div>
-        <h3>Result</h3>
+        <h3>{t('Result')}</h3>
         <div className="row">
           <button className="act pri" disabled={!active} onClick={download}>
-            Download calib.json
+            {t('Download calib.json')}
           </button>
           <button className="act" disabled={!active}
             onClick={() => navigator.clipboard?.writeText(outputJson()).then(() => {
               setCopied(true);
               setTimeout(() => setCopied(false), 1200);
             })}>
-            {copied ? 'Copied' : 'Copy'}
+            {copied ? t('Copied') : t('Copy')}
           </button>
         </div>
-        <textarea readOnly aria-label="calib.json content" value={active ? outputJson() : ''} />
+        <textarea readOnly aria-label={t('calib.json content')} value={active ? outputJson() : ''} />
         <p className="hint">
-          Always check by eye that the redrawn court matches. A mean error under 2 px with
-          well-spread points is good; above 4 px, recheck the clicks or the net height.
+          {t('Always check by eye that the redrawn court matches. A mean error under 2 px with well-spread points is good; above 4 px, recheck the clicks or the net height.')}
         </p>
       </aside>
     </section>
