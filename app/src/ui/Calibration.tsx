@@ -54,7 +54,7 @@ interface LoadedCalib {
   model: string;
 }
 
-export default function Calibration() {
+export default function Calibration({ videoFile = null }: { videoFile?: File | null }) {
   const [img, setImg] = useState<HTMLImageElement | HTMLCanvasElement | null>(null);
   const [size, setSize] = useState<[number, number]>([0, 0]);
   const [pts, setPts] = useState<Record<string, Vec2>>({});
@@ -126,7 +126,7 @@ export default function Calibration() {
 
   function onFile(file: File) {
     const url = URL.createObjectURL(file);
-    if (file.type.startsWith('video')) {
+    if (file.type.startsWith('video') || /\.(mp4|webm|mov|m4v)$/i.test(file.name)) {
       const v = document.createElement('video');
       v.muted = true;
       v.playsInline = true;
@@ -154,6 +154,17 @@ export default function Calibration() {
     c.getContext('2d')!.drawImage(v, 0, 0);
     setImage(c, c.width, c.height);
   }
+
+  // W1: a video picked on the Projects screen is loaded here automatically
+  // (frame grab included); the file picker above still overrides it.
+  const autoLoadedRef = useRef<File | null>(null);
+  useEffect(() => {
+    if (videoFile && autoLoadedRef.current !== videoFile) {
+      autoLoadedRef.current = videoFile;
+      onFile(videoFile);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [videoFile]);
 
   async function onLoadCalib(file: File) {
     try {
@@ -462,7 +473,7 @@ export default function Calibration() {
         <div className="stage">
           {!img && (
             <div className="empty">
-              <p><b>How to use.</b> Load a frame from the video (or the video itself: pick a moment when the lines are free of players).</p>
+              <p><b>How to use.</b> {videoFile ? <>A frame from <code>{videoFile.name}</code> (picked on the Projects screen) is loaded automatically; change the second above if the lines are covered. You can also load a different frame or video here.</> : 'Load a frame from the video (or the video itself: pick a moment when the lines are free of players).'}</p>
               <p>Choose a point from the list on the right and click where it is in the image. After each click the tool moves to the next point. Skip points you cannot see. You can drag a point to correct it, or nudge it with the arrow keys.</p>
               <p>At least 4 ground points and 6 in total are needed; net points fix the focal length. With 8 or more points, lens distortion is estimated too. When the solve succeeds, the court is redrawn over the image: if the lines match, save <code>calib.json</code>.</p>
             </div>

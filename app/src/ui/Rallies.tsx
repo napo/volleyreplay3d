@@ -26,7 +26,7 @@ const parseScore = (s: string): [number, number] | null => {
   return m ? [Number(m[1]), Number(m[2])] : null;
 };
 
-export default function Rallies() {
+export default function Rallies({ videoFile = null }: { videoFile?: File | null }) {
   const vidRef = useRef<HTMLVideoElement>(null);
   const [videoUrl, setVideoUrl] = useState('');
   const [offset, setOffset] = useState(0);
@@ -175,6 +175,15 @@ export default function Rallies() {
   const onVideoFile = (f: File | undefined) => {
     if (f) setVideoUrl(URL.createObjectURL(f));
   };
+
+  // W1: a video picked on the Projects screen is loaded here automatically;
+  // the file picker above still overrides it.
+  useEffect(() => {
+    if (!videoFile) return;
+    const url = URL.createObjectURL(videoFile);
+    setVideoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [videoFile]);
   const onConfigFile = async (f: File | undefined) => {
     if (!f) return;
     try {
@@ -277,7 +286,7 @@ export default function Rallies() {
         />
       ) : (
         <p className="r-hint">
-          Load the match video. If the file is a cut that starts later, also load config.json (or type
+          {videoFile ? <>Video <code>{videoFile.name}</code> from the Projects screen is loading. </> : 'Load the match video. '}If the file is a cut that starts later, also load config.json (or type
           the offset): saved times are match times, as in rallies.csv. Mark with <kbd>I</kbd> the rally
           start (first ball flight, serve toss included) and <kbd>O</kbd> the end (last flight), pick
           who won the point, then <kbd>Enter</kbd> adds the row.

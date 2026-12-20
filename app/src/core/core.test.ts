@@ -3,6 +3,7 @@ import { completeStep, configWarnings, type ProjectState } from './project';
 import { makeProjector } from './geometry';
 import { parseRalliesCsv, validateRallies, writeRalliesCsv } from './rallies';
 import { suggestIdentities } from './numbers';
+import { formatBytes, formatDuration, parseSavedProject, starterConfig, titleFromFilename, type NewMatchProject } from './newMatch';
 
 describe('step invalidation', () => {
   it('marks downstream steps stale when calibration is redone', () => {
@@ -83,5 +84,40 @@ describe('ball-flight physics (golden values from pipeline/phys.py)', () => {
       s.position.forEach((x, j) => expect(x).toBeCloseTo(expectedP[i][j], 6));
       s.velocity.forEach((x, j) => expect(x).toBeCloseTo(expectedV[i][j], 6));
     });
+  });
+});
+
+describe('new match starter config (WEB.md W1)', () => {
+  const project: NewMatchProject = {
+    title: 'set1', videoName: 'set1.mp4', videoSize: 123, videoType: 'video/mp4',
+    duration: 1694.54, width: 1280, height: 720, savedAt: '2026-12-20T00:00:00Z',
+  };
+  it('matches pipeline/cfg.py fields with safe defaults', () => {
+    const cfg = starterConfig(project);
+    expect(cfg).toMatchObject({
+      title: 'set1', video: 'set1.mp4', video_offset: 0, start: 0, end: 1694.5,
+      work: 'work', out: 'out', calib: 'calib.json', rallies: 'rallies.csv',
+    });
+    expect(cfg?.teams?.R.name).toBe('Red');
+    expect(cfg?.teams?.B.name).toBe('Blue');
+    expect(configWarnings(cfg!)).toEqual([]);
+  });
+  it('refuses to invent an end when duration is unknown', () => {
+    expect(starterConfig({ ...project, duration: null })).toBeNull();
+    expect(starterConfig({ ...project, duration: Infinity })).toBeNull();
+  });
+  it('derives titles and formats metadata', () => {
+    expect(titleFromFilename('my.match.v2.webm')).toBe('my.match.v2');
+    expect(titleFromFilename('/tmp/set1.mp4')).toBe('set1');
+    expect(formatBytes(1536)).toBe('1.5 kB');
+    expect(formatDuration(754.2)).toBe('12:34');
+    expect(formatDuration(3725)).toBe('1:02:05');
+    expect(formatDuration(null)).toBe('unknown');
+  });
+  it('parses only sane persisted metadata', () => {
+    expect(parseSavedProject(JSON.stringify(project))).toEqual(project);
+    expect(parseSavedProject('{"videoName":3}')).toBeNull();
+    expect(parseSavedProject('not json')).toBeNull();
+    expect(parseSavedProject(null)).toBeNull();
   });
 });
