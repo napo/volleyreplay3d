@@ -7,7 +7,9 @@ Rallies, built app committed in `docs/app/`.
 W2 pushed 2026-12-20 (40eb72e, CI #13 green).
 W3 pushed 2026-12-20 (00b101e, CI #14 green; napo committed the ORT .wasm binary a22eb23; /app/ verified live): pure TS detect module mirroring Rust (autoTiles/tileTensor/decode/NMS/jersey colour), onnxruntime-web 1.31.1 WASM, model one-click attempt + guided download-then-pick fallback — GitHub release assets send no CORS headers (verified: redirect to release-assets.githubusercontent.com, no Access-Control-Allow-Origin), so direct browser fetch is expected blocked; SHA-256 verified, cached in IndexedDB, results persisted in IndexedDB for W4. docs/app now also carries the 15 MB ORT WASM runtime (~3.8 MB gzip transfer; the git blob is paid once per ORT version, not per push). Alternative for napo's decision: commit the 36 MB model under docs/ so Pages serves it same-origin (one-click then truly works, repo grows). Parity vs desktop/Python boxes not yet measured.
 W3 threads (coi-serviceworker, added 2026-12-20 on napo's choice): Pages sends no COOP/COEP, so vendored coi-serviceworker v0.1.7 (MIT, app/public/coi-serviceworker.js, scope = /app/ only) registers a service worker adding those headers; first visit reloads once automatically (upstream sessionStorage loop guard, plus our own guarded reload when the cold-visit race leaves the page uncontrolled — measured headless). Web only: index.html skips it inside Tauri. Update behaviour: upstream install=skipWaiting, activate=clients.claim, no cache storage of its own (it only rewrites response headers), so deploys are not stuck behind a stale cache; when the SW file itself changes, upstream reloads once on updatefound. To update it, replace the vendored file with a newer upstream release. Thread budget: cross-origin isolated ? min(2, hardwareConcurrency) : 1, surfaced in the Processing summary/log. Measured headless (serve.mjs sends no COOP/COEP, so isolation came from the SW alone; rallies1.mp4 854x480, segment 34-37 s at 6 fps, 18 frames, 366 detections identical across configs): 2 threads 64.9 s (0.28 frames/s effective incl. extraction), 4 threads 97.0 s — oversubscription on this 1.5-shared-CPU VM, hence the cap of 2 like desktop ort. Earlier single-thread: 60 frames/218.1 s (0.28 frames/s) on 34-44 s. Speed remains the main W3 risk: a 26-min set at 6 fps would take hours in these headless conditions; real-browser/GPU numbers and WebGPU (jsep build, docs/app ~30.5 MB) remain to evaluate on napo's PC.
-W4 implemented locally 2026-12-20, awaiting napo's push approval:
+W4 pushed 2026-12-20 (49ed247).
+W5 implemented locally 2026-12-20, awaiting napo's push approval: synced replay from the friend's own source video file (object URL, vt + rally time, play/pause/scrub/slow-motion; pause snaps the 3D clock to the footage clock), re-pick prompt after reload (video bytes never persisted), quality badges and clickable touch list in English, optional per-rally clip export via MediaRecorder canvas capture (realtime, no audio, WebM/MP4 by browser, honest unsupported fallback). One W4 bug fixed: with video offset 0, vt was cumulative instead of source-file time; vt is now always t0 - offset and meta.sourceVideo names the file. Measured headless (seeded reconstruction from demo rally 4, real rallies1.mp4): split view synced, sync error after play+pause -2 ms, after scrub 0 ms, slow-motion 0.25x +4 ms, zero console errors; clip export started (4% in ~2.5 s) and cancelled cleanly — a full clip download was not run to completion headless. 37/37 tests, typecheck/build green, docs/app rebuilt, ORT wasm hash unchanged.
+W4 as implemented:
 pure TS ports of the Python reconstruction — fit.ts (ballistic
 closed-form + LM drag fit, soft_l1 as scipy), flights.ts
 (balltrack.py + 03_voli chunking; one declared deviation: hot-cell
@@ -128,10 +130,10 @@ guided new-match flow.
   flight segmentation, fit/drag, player tracking/team assignment,
   touch inference and data.json export in pure TypeScript;
   identical-frame parity vs Python intermediates still open.
-- **W5 — rally video + replay.** Cut rally clips in browser
-  (MediaRecorder/canvas capture or WebCodecs encode where available;
-  fallback: replay without synced video), open the 3D replay on the
-  result. Acceptance: end-to-end on the demo video in a browser.
+- **W5 — rally video + replay.** Implemented locally (see Status):
+  synced source-video replay (no re-encode), optional MediaRecorder
+  rally clips with honest fallback, quality badges + touch list.
+  Full clip download and friend's-browser behaviour still to confirm.
 - **W6 — friend-proofing.** Progress/cancel/resume, error messages a
   non-technical coach understands, limits page, DVW export from the
   same data (see DVW.md) so video + DVW reach OpenVolleyScout.
@@ -141,5 +143,3 @@ guided new-match flow.
 - Publish route: commit built app into `docs/app/` vs GitHub Actions
   Pages deploy (workflow file needs his hand, as always).
 - Acceptable processing time for a set in browser (drives W2 design).
-- Whether synced rally video (W5) is required for the friend trial
-  or replay-only is enough first.

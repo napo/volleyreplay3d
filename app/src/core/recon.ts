@@ -681,9 +681,11 @@ const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 /**
  * 06_esporta.py equivalent over the marked rallies that fall inside the
  * processed segment. Rallies outside the segment or without times are
- * reported missing, never invented. vt/vf: single browser video (W5
- * cuts clips), so vt is the rally window start in file seconds when
- * videoOffset is given, else cumulative like the pipeline.
+ * reported missing, never invented. vt/vf: vt is always the rally
+ * window start in source-file seconds (t0 - videoOffset, offset may
+ * be 0), vf is 0 — W5 replay seeks the friend's own video file to
+ * vt + rally time, no joined rally clips needed. meta.sourceVideo
+ * names that file so the replay can ask for it again after reload.
  */
 export function exportData(
   input: ExportInput,
@@ -699,7 +701,6 @@ export function exportData(
   const quality: RallyQuality[] = [];
   const skipped: string[] = [];
   const missing: { after: number; text: string }[] = [];
-  let vt = 0;
   let timedIndex = -1;
   rows.forEach((row, ri) => {
     if (row.start === null || row.end === null) {
@@ -792,7 +793,7 @@ export function exportData(
     const be = [sc[0] - (row.winner === 'R' ? 1 : 0), sc[1] - (row.winner === 'B' ? 1 : 0)];
     out.push({
       t0: round(d.t0), dur: round(dur, 3),
-      vt: round(videoOffset ? t0 - videoOffset : vt, 3), vf: 0,
+      vt: round(t0 - videoOffset, 3), vf: 0,
       server: d.server, winner: d.winner, score: sc, before: be,
       reason: d.reason, pl, ball: { p: bp, s }, ev, q,
       rms: d.flights.map((f) => (f.rms === null ? null : round(f.rms, 1))),
@@ -801,7 +802,6 @@ export function exportData(
       index: ri, obs: q.obs, est: q.est, lost: q.lost, pl: q.pl,
       events: ev.length, players: pl.length,
     });
-    vt += dur;
     onRally?.(out.length, rows.length);
   });
 
@@ -830,6 +830,7 @@ export function exportData(
     phz: 10,
     net,
     videos: input.videoName ? [input.videoName] : [],
+    sourceVideo: input.videoName ?? null,
     teams: input.teams ?? { R: { name: 'Rosso' }, B: { name: 'Blu' } },
     cam: {
       pos: centre.map((v) => round(v, 3)),

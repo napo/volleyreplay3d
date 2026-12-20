@@ -592,7 +592,13 @@ export function initViewer(opts: ViewerOptions): ViewerHandle {
     if (video) { syncVideo(true); video.playbackRate = S.rate; video.play().catch(() => {}); }
     emitTick();
   }
-  function pause() { S.playing = false; if (video) video.pause(); emitTick(); }
+  function pause() {
+    // Snap the 3D clock to the footage clock: render ticks can lag the
+    // video on slow machines, and pausing must freeze both together.
+    if (video && RL && video.readyState >= 2 && !video.paused)
+      S.t = Math.max(0, Math.min(RL.dur, video.currentTime - RL.vt));
+    S.playing = false; if (video) video.pause(); emitTick();
+  }
   function seek(t: number) { S.t = Math.max(0, Math.min(RL.dur, t)); syncVideo(true); emitTick(); }
 
   // pick a player in the 3D view

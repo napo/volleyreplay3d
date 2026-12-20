@@ -66,7 +66,7 @@ export default function App() {
         {screen === 'processing' && <Processing videoFile={videoFile} />}
         {screen === 'rallies' && <Rallies videoFile={videoFile} />}
         {screen === 'numbers' && <Numbers />}
-        {screen === 'replay' && <Replay />}
+        {screen === 'replay' && <Replay videoFile={videoFile} onVideoFile={setVideoFile} />}
         {screen === 'publish' && (
           <section>
             <h2>{SCREENS.find((s) => s.id === screen)?.title}</h2>
@@ -198,7 +198,8 @@ function Projects({
         candidates, player detection and reconstruction all run in your browser
         (W2-W4 in WEB.md), and the result opens in the 3D replay — but processing
         is well under real time, so work on segments, not a whole set at once.
-        Synced rally video clips are W5. Only videos your browser can decode
+        The 3D replay plays synced with your own video file (W5); optional
+        per-rally clips can be cut in the browser. Only videos your browser can decode
         work here (MP4/H.264, WebM).
       </p>
 
