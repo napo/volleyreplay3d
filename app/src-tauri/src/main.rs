@@ -7,6 +7,8 @@
 // access. The Rust core comes in a later phase (see APP.md).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod detect;
+
 use serde::Serialize;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
@@ -233,7 +235,8 @@ fn main() {
             write_app_state,
             run_pipeline_step,
             cancel_pipeline_step,
-            probe_video
+            probe_video,
+            detect::detect_persons_at
         ])
         .run(tauri::generate_context!())
         .expect("error while running VolleyReplay3D");

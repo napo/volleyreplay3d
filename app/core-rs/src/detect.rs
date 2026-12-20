@@ -106,6 +106,34 @@ pub fn decode_tile(output: &[f32], tile: (i32, i32), conf: f64) -> Vec<Detection
     boxes
 }
 
+/// Extract one tile as the model's input tensor: float32 NCHW
+/// [1, 3, 640, 640], BGR channel order and no normalisation, grey 114
+/// outside the frame — exactly det.py's preprocessing.
+pub fn tile_tensor(frame: &[u8], width: usize, height: usize, tile: (i32, i32)) -> Vec<f32> {
+    let size = TILE as usize;
+    let mut out = vec![PAD as f32; 3 * size * size];
+    for y in 0..size {
+        let fy = tile.1 + y as i32;
+        if fy < 0 || fy as usize >= height {
+            continue;
+        }
+        for x in 0..size {
+            let fx = tile.0 + x as i32;
+            if fx < 0 || fx as usize >= width {
+                continue;
+            }
+            let src = (fy as usize * width + fx as usize) * 3;
+            if src + 2 >= frame.len() {
+                continue;
+            }
+            for c in 0..3 {
+                out[c * size * size + y * size + x] = frame[src + c] as f32;
+            }
+        }
+    }
+    out
+}
+
 fn iou(a: &Detection, b: &Detection) -> f64 {
     let ix0 = a.x0.max(b.x0);
     let iy0 = a.y0.max(b.y0);
@@ -214,6 +242,27 @@ mod tests {
         let out_b = synthetic(28, 20, 0.5, 0.25, 5.0f32.ln(), 12.5f32.ln(), 0.85, 0.9);
         let boxes = detect_from_tiles(&[&out_a, &out_b], &[(0, 0), (16, 0)], 0.25);
         assert_eq!(boxes.len(), 1);
+    }
+
+    #[test]
+    fn tile_tensor_pads_and_keeps_bgr() {
+        // 4x2 frame, tile at (2, 0): right half is padding.
+        let mut frame = vec![0u8; 4 * 2 * 3];
+        frame[0..3].copy_from_slice(&[10, 20, 30]); // pixel (0,0) BGR
+        let t = tile_tensor(&frame, 4, 2, (2, 0));
+        let size = TILE as usize;
+        // Pixel (2,0) of frame is black (0), at tensor (0,0).
+        assert_eq!(t[0], 0.0);
+        // Beyond frame width: grey pad in every channel.
+        assert_eq!(t[10], PAD as f32);
+        assert_eq!(t[size * size + 10], PAD as f32);
+        // Below frame height: pad.
+        assert_eq!(t[5 * size], PAD as f32);
+        // Tile at origin: BGR order preserved, unnormalised.
+        let t0 = tile_tensor(&frame, 4, 2, (0, 0));
+        assert_eq!(t0[0], 10.0);
+        assert_eq!(t0[size * size], 20.0);
+        assert_eq!(t0[2 * size * size], 30.0);
     }
 
     #[test]
