@@ -194,11 +194,12 @@ function Projects({
         </li>
       </ol>
       <p className="warn">
-        Honest limits, today: full processing in the browser is not available yet (ball candidates
-        and player detection work — W2/W3; reconstruction is W4 in WEB.md), so this page cannot yet turn
-        your video into a 3D replay by itself. What works now is calibration, rally marking,
-        jersey numbers, ball candidates, player detection, and the demo 3D
-        replay. Only videos your browser can decode work here (MP4/H.264, WebM).
+        Honest limits, today: calibration, rally marking, jersey numbers, ball
+        candidates, player detection and reconstruction all run in your browser
+        (W2-W4 in WEB.md), and the result opens in the 3D replay — but processing
+        is well under real time, so work on segments, not a whole set at once.
+        Synced rally video clips are W5. Only videos your browser can decode
+        work here (MP4/H.264, WebM).
       </p>
 
       <div className="pick">

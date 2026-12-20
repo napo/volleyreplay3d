@@ -106,6 +106,22 @@ export default function Calibration({ videoFile = null }: { videoFile?: File | n
     ? { params: solved.params, rms: solved.rms, model: solved.model }
     : loaded;
 
+  // W4: persist the active calibration so Processing reconstruction can
+  // use it without a file round-trip.
+  useEffect(() => {
+    if (!active) return;
+    try {
+      localStorage.setItem('vr3d-calib', JSON.stringify({
+        ...active.params,
+        width: size[0] || active.params.width,
+        height: size[1] || active.params.height,
+        net_height: netHeight,
+        rms_px: active.rms,
+      }));
+    } catch { /* storage blocked: calib.json download still works */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.params, netHeight]);
+
   const pointCount = cat.filter((c) => pts[c.id]).length;
   const groundCount = cat.filter((c) => pts[c.id] && c.world[2] === 0).length;
 

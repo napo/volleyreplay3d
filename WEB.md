@@ -5,8 +5,44 @@ W1 pushed 2026-12-20 (54b5fdc, CI #12 green, app live at `/app/`):
 guided "New match" start, picked File shared into Calibration and
 Rallies, built app committed in `docs/app/`.
 W2 pushed 2026-12-20 (40eb72e, CI #13 green).
-W3 implemented locally 2026-12-20, awaiting napo's push approval: pure TS detect module mirroring Rust (autoTiles/tileTensor/decode/NMS/jersey colour), onnxruntime-web 1.31.1 WASM, model one-click attempt + guided download-then-pick fallback — GitHub release assets send no CORS headers (verified: redirect to release-assets.githubusercontent.com, no Access-Control-Allow-Origin), so direct browser fetch is expected blocked; SHA-256 verified, cached in IndexedDB, results persisted in IndexedDB for W4. docs/app now also carries the 15 MB ORT WASM runtime (~3.8 MB gzip transfer; the git blob is paid once per ORT version, not per push). Alternative for napo's decision: commit the 36 MB model under docs/ so Pages serves it same-origin (one-click then truly works, repo grows). Parity vs desktop/Python boxes not yet measured.
+W3 pushed 2026-12-20 (00b101e, CI #14 green; napo committed the ORT .wasm binary a22eb23; /app/ verified live): pure TS detect module mirroring Rust (autoTiles/tileTensor/decode/NMS/jersey colour), onnxruntime-web 1.31.1 WASM, model one-click attempt + guided download-then-pick fallback — GitHub release assets send no CORS headers (verified: redirect to release-assets.githubusercontent.com, no Access-Control-Allow-Origin), so direct browser fetch is expected blocked; SHA-256 verified, cached in IndexedDB, results persisted in IndexedDB for W4. docs/app now also carries the 15 MB ORT WASM runtime (~3.8 MB gzip transfer; the git blob is paid once per ORT version, not per push). Alternative for napo's decision: commit the 36 MB model under docs/ so Pages serves it same-origin (one-click then truly works, repo grows). Parity vs desktop/Python boxes not yet measured.
 W3 threads (coi-serviceworker, added 2026-12-20 on napo's choice): Pages sends no COOP/COEP, so vendored coi-serviceworker v0.1.7 (MIT, app/public/coi-serviceworker.js, scope = /app/ only) registers a service worker adding those headers; first visit reloads once automatically (upstream sessionStorage loop guard, plus our own guarded reload when the cold-visit race leaves the page uncontrolled — measured headless). Web only: index.html skips it inside Tauri. Update behaviour: upstream install=skipWaiting, activate=clients.claim, no cache storage of its own (it only rewrites response headers), so deploys are not stuck behind a stale cache; when the SW file itself changes, upstream reloads once on updatefound. To update it, replace the vendored file with a newer upstream release. Thread budget: cross-origin isolated ? min(2, hardwareConcurrency) : 1, surfaced in the Processing summary/log. Measured headless (serve.mjs sends no COOP/COEP, so isolation came from the SW alone; rallies1.mp4 854x480, segment 34-37 s at 6 fps, 18 frames, 366 detections identical across configs): 2 threads 64.9 s (0.28 frames/s effective incl. extraction), 4 threads 97.0 s — oversubscription on this 1.5-shared-CPU VM, hence the cap of 2 like desktop ort. Earlier single-thread: 60 frames/218.1 s (0.28 frames/s) on 34-44 s. Speed remains the main W3 risk: a 26-min set at 6 fps would take hours in these headless conditions; real-browser/GPU numbers and WebGPU (jsep build, docs/app ~30.5 MB) remain to evaluate on napo's PC.
+W4 implemented locally 2026-12-20, awaiting napo's push approval:
+pure TS ports of the Python reconstruction — fit.ts (ballistic
+closed-form + LM drag fit, soft_l1 as scipy), flights.ts
+(balltrack.py + 03_voli chunking; one declared deviation: hot-cell
+threshold max(N*0.004, 8) instead of N*0.004 so a single-rally
+browser segment does not erase the ball path; identical for
+N > 2000 frames), ptrack.ts (tracking + team assignment, incl. the
+red-vs-non-red jersey rule near the net tuned to the demo gym —
+declared in the UI and in the exported notes), recon.ts
+(recon.py + build.py + 06_esporta.py: serve detection, node
+joining with estimated contacts, floor/lost ending, touch typing
+with the same Italian labels, observed/estimated/lost quality;
+node refinement LM uses plain loss where scipy used the default
+too — drag fits keep soft_l1). Processing gains "Reconstruct
+(browser)": reads stored W2 candidates + W3 detections + active
+calibration (persisted by the Calibration screen) + marked
+rallies, reconstructs the rallies overlapping the processed
+segment (skipped ones are reported, never invented), persists
+data.json in IndexedDB, offers the download, and the 3D replay
+screen opens it directly ("Open browser reconstruction"); synced
+rally video remains W5, so vf=0 and vt points into the source
+file. Measured headless on the real demo cut (rallies1.mp4
+854x480, segment 36-46 s covering most of demo rally 4, demo
+calibration, rally marked 37.3-44.5): ball 8,780 candidates in
+32.9 s, players 1,264 detections in 217.3 s, reconstruction
+itself 0.6 s — 5 flights linked, 8 events, quality ball observed
+65% / estimated 17% / lost 18%, players 12 tracks 64% observed.
+The published data.json for the full rally 4 (23.8 s window) says
+67/21/12 and 67% players: close, but windows differ (partial
+segment, serve estimated because the segment starts after the
+toss), so this is sanity parity, not identical-frame parity —
+that still needs the Python pipeline on the same frames (no
+OpenCV in the dev VM). Limits carried over from desktop: block
+detection weak, touch types inferred, team-colour rule tuned to
+one gym, missing/truncated rallies stay missing, and overall
+speed is dominated by W2/W3 extraction+detection, not by W4.
 W2 as implemented:
 pure TypeScript ball module (`app/src/core/ball.ts`, BGR24 frames,
 exact Rust/Python semantics), frame engine
@@ -88,11 +124,10 @@ guided new-match flow.
 - **W3 — players in browser (D5).** Implemented locally (see Status);
   acceptance vs desktop/Python boxes (IoU ≥ 0.9) still open, speed is
   the declared risk.
-- **W4 — reconstruction.** Port flight segmentation, fit/drag
-  orchestration, rally candidates, player tracking/team assignment,
-  touch inference and data.json export to TypeScript over the Rust
-  core. This is the biggest phase; port module by module with
-  parity checks against Python intermediates.
+- **W4 — reconstruction.** Implemented locally (see Status):
+  flight segmentation, fit/drag, player tracking/team assignment,
+  touch inference and data.json export in pure TypeScript;
+  identical-frame parity vs Python intermediates still open.
 - **W5 — rally video + replay.** Cut rally clips in browser
   (MediaRecorder/canvas capture or WebCodecs encode where available;
   fallback: replay without synced video), open the 3D replay on the

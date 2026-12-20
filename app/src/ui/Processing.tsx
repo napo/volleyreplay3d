@@ -18,9 +18,14 @@ import {
 } from '../core/ball';
 import { extractFrameStream, extractFrames, probeVideoFile } from '../platform/frames';
 import { frameTiles, medianJerseyColour } from '../core/detect';
+import { computeFlights, type CandidateFrame } from '../core/flights';
+import { exportData, type RallyQuality } from '../core/recon';
+import type { PlayerFrame } from '../core/ptrack';
+import type { Calibration } from '../core/geometry';
+import type { RallyRow } from '../core/rallies';
 import {
   MODEL_BYTES, MODEL_LICENCE, MODEL_SHA256, MODEL_URL, PLAYERS_KEY,
-  cacheModel, cachedModel, downloadModel, idbPut,
+  cacheModel, cachedModel, downloadModel, idbGet, idbPut,
 } from '../platform/modelStore';
 
 // Processing screen (phase 3): open a match folder, see where the pipeline
@@ -68,7 +73,7 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
   const [status, setStatus] = useState(
     desktop
       ? 'Enter the match folder path (for example partite/demo) and open the project.'
-      : 'Browser processing (W2): ball candidates run locally on the picked video.',
+      : 'Browser processing (W2-W4): ball, players and reconstruction run locally on the picked video.',
   );
   const [log, setLog] = useState<string[]>([]);
   const [running, setRunning] = useState<StepId | null>(null);
@@ -333,12 +338,12 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
       <h2>Processing</h2>
       {!desktop && <WebBall videoFile={videoFile} appendLog={appendLog} />}
       {!desktop && <WebPlayers videoFile={videoFile} appendLog={appendLog} />}
+      {!desktop && <WebRecon videoFile={videoFile} appendLog={appendLog} />}
       {!desktop && (
         <p className="warn">
-          The full pipeline still runs on the desktop app, where Python can read
-          and write the match folder. On the web, ball candidates and player detection (above),
-          calibration, rally marking, jersey numbers and the 3D replay work
-          locally; the steps below are listed for reference.
+          The steps below are the desktop Python pipeline, listed for reference.
+          On the web, ball candidates, player detection and reconstruction above
+          run locally in your browser on the picked video.
         </p>
       )}
       <div className="bar">
@@ -893,6 +898,211 @@ function WebPlayers({
             ? 'Boxes and jersey colours saved in this browser for the reconstruction phase.'
             : 'Too large for browser storage: summary only, detections not saved.'}
         </p>
+      )}
+    </div>
+  );
+}
+
+interface StoredSegment {
+  videoName: string;
+  start: number;
+  end: number;
+  fps: number;
+  width: number;
+  height: number;
+  frames: any[];
+}
+
+/**
+ * W4 browser reconstruction: stored W2 ball candidates + W3 player
+ * detections + calibration (vr3d-calib) + marked rallies (vr3d-rallies)
+ * -> data.json, same algorithms as pipeline steps 3+6. Result persists
+ * in IndexedDB (vr3d-reconstruction) for the Replay screen and can be
+ * downloaded. Coordinates are scaled from stored video pixels to
+ * calibration pixels; times are file seconds plus the rally offset.
+ */
+function WebRecon({
+  videoFile,
+  appendLog,
+}: {
+  videoFile: File | null;
+  appendLog: (line: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState('');
+  const [quality, setQuality] = useState<RallyQuality[] | null>(null);
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<unknown>(null);
+  const cancelRef = useRef(false);
+
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setQuality(null);
+    setSkipped([]);
+    cancelRef.current = false;
+    const started = performance.now();
+    try {
+      const ball = JSON.parse(
+        localStorage.getItem(BALL_STORAGE_KEY) || 'null',
+      ) as StoredSegment | null;
+      const players = await idbGet<StoredSegment>(PLAYERS_KEY).catch(() => null);
+      const cal = JSON.parse(localStorage.getItem('vr3d-calib') || 'null') as Calibration | null;
+      const ralliesSaved = JSON.parse(localStorage.getItem('vr3d-rallies') || 'null');
+      const rows: RallyRow[] = ralliesSaved?.rows ?? [];
+      const offset: number = typeof ralliesSaved?.offset === 'number' ? ralliesSaved.offset : 0;
+      if (!ball) throw new Error('No ball candidates saved — run Find ball candidates first.');
+      if (!players) throw new Error('No player detections saved — run Detect persons first.');
+      if (!cal) throw new Error('No calibration saved — calibrate (or load calib.json) first.');
+      if (!rows.some((r) => r.start !== null))
+        throw new Error('No marked rallies — mark rallies first.');
+
+      const segStart = Math.max(ball.start, players.start);
+      const segEnd = Math.min(ball.end, players.end);
+      if (segEnd - segStart < 2)
+        throw new Error('Ball and player segments barely overlap; run both on the same segment.');
+      appendLog(
+        `[web] reconstructing segment ${segStart.toFixed(1)}-${segEnd.toFixed(1)} s (file time), offset ${offset} s`,
+      );
+
+      // Ball candidate frames in calibration pixels, segment frame numbers.
+      const sx = cal.width / ball.width;
+      const sy = cal.height / ball.height;
+      const totalFrames = Math.round((segEnd - segStart) * 30);
+      const candFrames: CandidateFrame[] = Array.from({ length: totalFrames }, () => ({
+        balls: [], blobs: [],
+      }));
+      for (const fr of ball.frames) {
+        const idx = Math.round((fr.t - segStart) * 30);
+        if (idx < 0 || idx >= totalFrames) continue;
+        candFrames[idx] = {
+          balls: fr.balls.map((b: number[]) => [
+            b[0] * sx, b[1] * sy, b[2] * sx * sy, b[3] * sx, b[4] * sy,
+            b[5], b[6], b[7], b[8],
+          ]),
+          blobs: fr.blobs.map((b: number[]) => [
+            b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy, b[4] * sx * sy,
+          ]),
+        };
+      }
+      setProgress('linking ball flights…');
+      await new Promise((r) => setTimeout(r, 0));
+      const flights = computeFlights(cal, candFrames, (done, total) => {
+        if (cancelRef.current) throw new Error('Cancelled.');
+        setProgress(`linking ball flights… ${done}/${total} frames`);
+      });
+      appendLog(`[web] ${flights.length} ball flights linked`);
+
+      // Player detections per rally window, calibration pixels.
+      const psx = cal.width / players.width;
+      const psy = cal.height / players.height;
+      const byRally = new Map<number, PlayerFrame[]>();
+      rows.forEach((row, ri) => {
+        if (row.start === null || row.end === null) return;
+        const winStartFile = row.start - 3.5 - offset;
+        const winEndFile = row.end + 2.5 - offset;
+        const frames: PlayerFrame[] = players.frames
+          .filter((fr: any) => fr.t >= winStartFile && fr.t <= winEndFile)
+          .map((fr: any) => ({
+            n: Math.round((fr.t - winStartFile) * 30),
+            boxes: fr.boxes.map((b: number[]) => [
+              b[0] * psx, b[1] * psy, b[2] * psx, b[3] * psy, b[4],
+            ]),
+            cols: fr.cols,
+          }));
+        if (frames.length >= 3) byRally.set(ri, frames);
+      });
+
+      setProgress('reconstructing rallies…');
+      await new Promise((r) => setTimeout(r, 0));
+      const { data, quality: q, skipped: sk } = exportData(
+        {
+          cal,
+          title: videoFile ? videoFile.name.replace(/\.[^.]+$/, '') : 'Browser reconstruction',
+          segmentStartMatch: segStart + offset,
+          videoName: videoFile?.name,
+        },
+        flights,
+        byRally,
+        rows,
+        offset,
+        (done, total) => {
+          if (cancelRef.current) throw new Error('Cancelled.');
+          setProgress(`reconstructing rallies… ${done}/${total}`);
+        },
+      );
+      const seconds = (performance.now() - started) / 1000;
+      await idbPut('vr3d-reconstruction', {
+        data, quality: q, createdAt: new Date().toISOString(),
+      }).catch(() => appendLog('[web] reconstruction too large for IndexedDB; download it.'));
+      setResult(data);
+      setQuality(q);
+      setSkipped(sk);
+      appendLog(
+        `[web] reconstruction done in ${seconds.toFixed(1)} s: ${q.length} rallies, ` +
+          q.map((r) => `#${r.index + 1} obs ${r.obs}% est ${r.est}% lost ${r.lost}%`).join('; '),
+      );
+    } catch (e) {
+      const message = String(e instanceof Error ? e.message : e);
+      setError(message);
+      appendLog(`[web] reconstruction failed: ${message}`);
+    } finally {
+      setBusy(false);
+      setProgress('');
+    }
+  };
+
+  const download = () => {
+    if (!result) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(result)], { type: 'application/json' }),
+    );
+    a.download = 'data.json';
+    a.click();
+  };
+
+  if (!videoFile) return null;
+  return (
+    <div>
+      <p className="muted">
+        Reconstruction in the browser (W4): joins the saved ball candidates and
+        player detections with your calibration and marked rallies into the same
+        data.json the desktop pipeline writes — flights, contacts, touch types,
+        observed/estimated/lost quality per rally. Team assignment near the net
+        uses the red-vs-non-red jersey rule tuned to the demo gym; block
+        detection is weak, as on desktop.
+      </p>
+      <div className="bar">
+        <button disabled={busy} onClick={run}>
+          {busy ? 'Reconstructing…' : 'Reconstruct (browser)'}
+        </button>
+        {busy && <button onClick={() => { cancelRef.current = true; }}>Cancel</button>}
+        {result !== null && <button onClick={download}>Download data.json</button>}
+        {result !== null && (
+          <span className="muted">saved — open it from the 3D replay screen</span>
+        )}
+      </div>
+      {progress && <p className="muted">{progress}</p>}
+      {error && <p className="warn">{error}</p>}
+      {skipped.map((s) => (
+        <p key={s} className="warn">{s}</p>
+      ))}
+      {quality && (
+        <table>
+          <tbody>
+            {quality.map((r) => (
+              <tr key={r.index}>
+                <td>Rally {r.index + 1}</td>
+                <td>ball observed {r.obs}% · estimated {r.est}% · lost {r.lost}%</td>
+                <td>players {r.players} ({r.pl}% observed)</td>
+                <td>{r.events} events</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );

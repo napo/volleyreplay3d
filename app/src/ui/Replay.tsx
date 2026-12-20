@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { initViewer, type ViewerHandle } from '../viewer/viewer';
+import { idbGet } from '../platform/modelStore';
 
 // 3D replay screen: load data.json (and optionally numeri.json for confirmed
 // jersey numbers and the rally videos), then play the reconstruction with
@@ -91,6 +92,11 @@ export default function Replay() {
           setStatus(`Videos loaded: ${Object.keys(videosRef.current).join(', ')}`);
           if (data) pickRally(rally);
         }} /></label>
+        <button onClick={async () => {
+          const saved = await idbGet<any>('vr3d-reconstruction').catch(() => null);
+          if (saved?.data) { setData(saved.data); setRally(0); }
+          else setStatus('No browser reconstruction saved yet — run Reconstruct (browser) in Processing.');
+        }}>Open browser reconstruction</button>
         <span className="status">{status}</span>
       </div>
       <div className={`views ${split ? 'split' : ''}`}>
