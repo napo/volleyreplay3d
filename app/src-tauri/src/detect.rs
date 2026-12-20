@@ -160,10 +160,11 @@ pub fn detect_persons_at(match_dir: String, match_time: f64) -> Result<Vec<Perso
         let result = session
             .run(ort::inputs![tensor].map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
-        let (_shape, data) = result[0]
+        // ort rc.9: try_extract_tensor returns an ndarray view.
+        let view = result[0]
             .try_extract_tensor::<f32>()
             .map_err(|e| e.to_string())?;
-        outputs.push(data.to_vec());
+        outputs.push(view.iter().copied().collect());
     }
     let slices: Vec<&[f32]> = outputs.iter().map(|o| o.as_slice()).collect();
     Ok(detect_from_tiles(&slices, &tiles, 0.2)
