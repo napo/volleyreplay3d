@@ -63,7 +63,7 @@ export default function App() {
           />
         )}
         {screen === 'calibration' && <Calibration videoFile={videoFile} />}
-        {screen === 'processing' && <Processing />}
+        {screen === 'processing' && <Processing videoFile={videoFile} />}
         {screen === 'rallies' && <Rallies videoFile={videoFile} />}
         {screen === 'numbers' && <Numbers />}
         {screen === 'replay' && <Replay />}
@@ -194,9 +194,10 @@ function Projects({
         </li>
       </ol>
       <p className="warn">
-        Honest limits, today: processing the video in the browser is not available yet (that is
-        phases W2–W4 in WEB.md), so this page cannot yet turn your video into a 3D replay by
-        itself. What works now is calibration, rally marking, jersey numbers, and the demo 3D
+        Honest limits, today: full processing in the browser is not available yet (ball candidates
+        work — W2; players and reconstruction are W3–W4 in WEB.md), so this page cannot yet turn
+        your video into a 3D replay by itself. What works now is calibration, rally marking,
+        jersey numbers, ball candidates, and the demo 3D
         replay. Only videos your browser can decode work here (MP4/H.264, WebM).
       </p>
 

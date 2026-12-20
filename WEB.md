@@ -1,12 +1,29 @@
 # Full web porting — design
 
-Status: design, chosen by napo 2026-12-20 ("Porting web completo").
-W1 is implemented locally (2026-12-20) and awaiting napo's push approval —
-nothing below is published yet. Locally: guided "New match" start on the
-Projects screen (pick the video once, metadata persisted in localStorage,
-starter config.json download, honest W2-W4 limits), the picked File shared
-into Calibration (auto frame grab) and Rallies, and the built app copied
-into `docs/app/` so Pages would serve it at `/app/` after a push.
+Status: chosen by napo 2026-12-20 ("Porting web completo").
+W1 pushed 2026-12-20 (54b5fdc, CI #12 green, app live at `/app/`):
+guided "New match" start, picked File shared into Calibration and
+Rallies, built app committed in `docs/app/`.
+W2 implemented locally 2026-12-20, awaiting napo's push approval:
+pure TypeScript ball module (`app/src/core/ball.ts`, BGR24 frames,
+exact Rust/Python semantics), frame engine
+(`app/src/platform/frames.ts`, video+canvas seeking, RGBA->BGR24,
+progress/cancel, honest codec error), Processing screen web section
+(segment selectable, prefilled from first marked rally or first
+minute, progress, cancel, summary, candidates persisted in
+localStorage for W4). Measured headless on the real demo cut
+`rallies1.mp4` (854x480), segment 34-44 s: 300 frames, 8,450 raw
+candidates (28.17/frame — raw small moving blobs incl. limbs/shoes;
+flight filtering is W4), 1,545 person blobs, 26.5 s wall including
+60 background frames (11.3 frames/s effective; seeking dominates).
+Extrapolated, a 26-minute set at 30 fps would take ~70 minutes in
+this headless shell — a real browser/GPU may differ, and WebCodecs
+remains the fast path to evaluate. Parity vs Python on identical
+frames not yet measured (no OpenCV in the dev VM; synthetic tests
+mirror the Rust suite, 19/19 app tests green). Note: background is
+sampled over the chosen segment (identical to Python when the
+segment is the whole match; sampling outside it poisons the median
+on files with cuts, as the rally-cut demo proved).
 Publish-route tradeoff: committing the built `docs/app/` (what is prepared
 now) needs no workflow file and works with the current Pages setup, but
 every app change means committing ~850 kB of minified JS with hashed names;
@@ -59,11 +76,12 @@ guided new-match flow.
   browser storage, calibration screen on a frame from his video.
   Acceptance: friend opens link, loads video, calibrates, exports
   calib.json — no install.
-- **W2 — frame engine.** Worker-based frame extraction (video+canvas,
-  WebCodecs fast path), median background + ball candidates via the
-  Rust WASM core. Acceptance: ball candidates on a demo segment match
-  Python counts/centroids within tolerance; timing measured and
-  declared.
+- **W2 — frame engine.** Frame extraction (video+canvas seeking;
+  WebCodecs fast path still to evaluate), median background + ball
+  candidates in pure TypeScript mirroring the Rust core (WASM swap
+  possible later without semantic change). Implemented locally,
+  timing measured (see Status); acceptance vs Python counts/centroids
+  on identical frames still open.
 - **W3 — players in browser (D5).** onnxruntime-web, one-click model
   download with licence + SHA-256, tile/decode/NMS from core.
   Acceptance: person boxes on demo frames match desktop/Python

@@ -10,6 +10,13 @@ import {
   type StepState,
 } from '../core/project';
 import { platform, type ModelStatus, type ProjectInfo } from '../platform/platform';
+import {
+  backgroundSampleTimes,
+  ballCandidates,
+  medianBackground,
+  thresholdMap,
+} from '../core/ball';
+import { extractFrameStream, extractFrames, probeVideoFile } from '../platform/frames';
 
 // Processing screen (phase 3): open a match folder, see where the pipeline
 // stands, run the Python steps with a live log, resume after closing.
@@ -47,7 +54,7 @@ function sanitize(state: ProjectState): ProjectState {
   return { ...state, steps };
 }
 
-export default function Processing() {
+export default function Processing({ videoFile }: { videoFile: File | null }) {
   const desktop = platform.kind === 'desktop';
   const [matchDir, setMatchDir] = useState(() => localStorage.getItem(DIR_KEY) ?? '');
   const [project, setProject] = useState<ProjectState | null>(null);
@@ -56,7 +63,7 @@ export default function Processing() {
   const [status, setStatus] = useState(
     desktop
       ? 'Enter the match folder path (for example partite/demo) and open the project.'
-      : 'Processing is desktop-only.',
+      : 'Browser processing (W2): ball candidates run locally on the picked video.',
   );
   const [log, setLog] = useState<string[]>([]);
   const [running, setRunning] = useState<StepId | null>(null);
@@ -319,12 +326,13 @@ export default function Processing() {
           font-size: .85em; line-height: 1.45; }
       `}</style>
       <h2>Processing</h2>
+      {!desktop && <WebBall videoFile={videoFile} appendLog={appendLog} />}
       {!desktop && (
         <p className="warn">
-          Heavy processing runs on the desktop app, where the Python pipeline can
-          read and write the match folder. On the web, calibration, rally marking,
-          jersey numbers and the 3D replay work locally; the steps below are listed
-          for reference.
+          The full pipeline still runs on the desktop app, where Python can read
+          and write the match folder. On the web, ball candidates (above),
+          calibration, rally marking, jersey numbers and the 3D replay work
+          locally; the steps below are listed for reference.
         </p>
       )}
       <div className="bar">
@@ -433,5 +441,216 @@ export default function Processing() {
       </table>
       <pre ref={logRef}>{log.length ? log.join('\n') : 'Pipeline log will appear here.'}</pre>
     </section>
+  );
+}
+
+
+const BALL_STORAGE_KEY = 'vr3d-ball-candidates';
+
+/** First marked rally window in file time, if rallies were marked. */
+function firstRallyWindow(): { start: number; end: number } | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem('vr3d-rallies') || 'null');
+    const row = saved?.rows?.find(
+      (r: { start: number | null; end: number | null }) => r.start != null && r.end != null,
+    );
+    if (!row) return null;
+    const offset = typeof saved.offset === 'number' ? saved.offset : 0;
+    return { start: Math.max(0, row.start - offset), end: row.end - offset };
+  } catch {
+    return null;
+  }
+}
+
+interface BallSummary {
+  frames: number;
+  candidates: number;
+  blobs: number;
+  seconds: number;
+  width: number;
+  height: number;
+  start: number;
+  end: number;
+  stored: boolean;
+}
+
+/**
+ * W2 browser ball candidates: median background from 60 sampled frames,
+ * then every frame of the chosen segment at 30 fps through the same
+ * differencing as pipeline/02_palla.py. Results persist in localStorage
+ * for the reconstruction phase (W4); the video never leaves the machine.
+ */
+function WebBall({
+  videoFile,
+  appendLog,
+}: {
+  videoFile: File | null;
+  appendLog: (line: string) => void;
+}) {
+  const rally = firstRallyWindow();
+  const [start, setStart] = useState(rally ? String(Math.round(rally.start)) : '0');
+  const [end, setEnd] = useState(rally ? String(Math.round(rally.end)) : '60');
+  const [runningBall, setRunningBall] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number; phase: string } | null>(
+    null,
+  );
+  const [summary, setSummary] = useState<BallSummary | null>(null);
+  const [error, setError] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+
+  const run = async () => {
+    if (!videoFile || runningBall) return;
+    const t0 = Math.max(0, Number(start) || 0);
+    const t1 = Math.max(t0 + 0.1, Number(end) || t0 + 60);
+    setError('');
+    setSummary(null);
+    setRunningBall(true);
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const started = performance.now();
+    try {
+      const info = await probeVideoFile(videoFile);
+      void info;
+      // Median background: 60 frames spread over the segment, as
+      // 01_sfondo.py spreads them over the match (identical when the
+      // segment is the whole match; sampling outside the segment would
+      // poison the median if the file contains cuts).
+      const bgTimes =
+        t1 - t0 > 20
+          ? backgroundSampleTimes(t0, t1)
+          : Array.from({ length: 60 }, (_, i) => t0 + (i * (t1 - t0)) / 59);
+      setProgress({ done: 0, total: bgTimes.length, phase: 'background frames' });
+      const bgBatch = await extractFrames(videoFile, bgTimes, {
+        signal: abort.signal,
+        onProgress: (done, total) => setProgress({ done, total, phase: 'background frames' }),
+      });
+      const bg = medianBackground(bgBatch.frames, bgBatch.width, bgBatch.height);
+      const thr = thresholdMap(bg, bgBatch.width, bgBatch.height);
+      appendLog(
+        `[web] median background from ${bgBatch.frames.length} frames (${bgBatch.width}x${bgBatch.height})`,
+      );
+
+      const fps = 30;
+      const count = Math.max(1, Math.round((t1 - t0) * fps));
+      const times = Array.from({ length: count }, (_, i) => t0 + i / fps);
+      setProgress({ done: 0, total: count, phase: 'ball candidates' });
+      const perFrame: { t: number; balls: number[][]; blobs: number[][] }[] = [];
+      let candidates = 0;
+      let blobsTotal = 0;
+      let prev2: Uint8Array | null = null;
+      let prev1: Uint8Array | null = null;
+      let done = 0;
+      for await (const item of extractFrameStream(videoFile, times, { signal: abort.signal })) {
+        const { balls, blobs } = ballCandidates(
+          item.frame, bg, thr, prev2, item.width, item.height,
+        );
+        candidates += balls.length;
+        blobsTotal += blobs.length;
+        const r2 = (v: number) => Math.round(v * 100) / 100;
+        perFrame.push({
+          t: r2(item.time),
+          balls: balls.map((b) => [
+            r2(b.cx), r2(b.cy), b.area, b.w, b.h, r2(b.meanDiff),
+            r2(b.meanBgr[0]), r2(b.meanBgr[1]), r2(b.meanBgr[2]),
+          ]),
+          blobs: blobs.map((b) => [b.x, b.y, b.w, b.h, b.area]),
+        });
+        prev2 = prev1;
+        prev1 = item.frame;
+        done++;
+        if (done % 15 === 0 || done === count) {
+          setProgress({ done, total: count, phase: 'ball candidates' });
+          // Yield so progress paints and Cancel stays clickable.
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+      const seconds = (performance.now() - started) / 1000;
+      let stored = true;
+      try {
+        localStorage.setItem(
+          BALL_STORAGE_KEY,
+          JSON.stringify({
+            videoName: videoFile.name, start: t0, end: t1, fps,
+            width: bgBatch.width, height: bgBatch.height, frames: perFrame,
+          }),
+        );
+      } catch {
+        stored = false; // quota: summary still shown, data not persisted
+      }
+      const result: BallSummary = {
+        frames: count, candidates, blobs: blobsTotal, seconds,
+        width: bgBatch.width, height: bgBatch.height, start: t0, end: t1, stored,
+      };
+      setSummary(result);
+      appendLog(
+        `[web] ball candidates: ${candidates} in ${count} frames ` +
+          `(${(candidates / count).toFixed(2)}/frame), ${blobsTotal} person blobs, ` +
+          `${seconds.toFixed(1)} s (${(count / seconds).toFixed(1)} frames/s effective)`,
+      );
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') {
+        appendLog('[web] ball candidates cancelled.');
+        setError('Cancelled.');
+      } else {
+        setError(String(e instanceof Error ? e.message : e));
+        appendLog(`[web] ball candidates failed: ${String(e)}`);
+      }
+    } finally {
+      setRunningBall(false);
+      setProgress(null);
+      abortRef.current = null;
+    }
+  };
+
+  if (!videoFile) {
+    return (
+      <p className="warn">
+        Pick your match video on the Projects screen first; then ball candidates
+        can run here, entirely in your browser.
+      </p>
+    );
+  }
+  return (
+    <div>
+      <p className="muted">
+        Ball candidates in the browser (W2) on <code>{videoFile.name}</code>: median
+        background, then every frame of the segment at 30 fps, same differencing as
+        the desktop pipeline. Segment in file seconds
+        {rally ? ' (prefilled with your first marked rally)' : ' (default: first minute)'}.
+        Seeking is slow: expect well under real time on a whole set.
+      </p>
+      <div className="bar">
+        <span className="muted">from</span>
+        <input type="text" style={{ flex: '0 1 80px' }} value={start}
+          disabled={runningBall} onChange={(e) => setStart(e.target.value)} />
+        <span className="muted">to</span>
+        <input type="text" style={{ flex: '0 1 80px' }} value={end}
+          disabled={runningBall} onChange={(e) => setEnd(e.target.value)} />
+        <span className="muted">s</span>
+        <button disabled={runningBall} onClick={run}>
+          {runningBall ? 'Finding…' : 'Find ball candidates (browser)'}
+        </button>
+        {runningBall && <button onClick={() => abortRef.current?.abort()}>Cancel</button>}
+      </div>
+      {progress && (
+        <p className="muted">
+          {progress.phase}: {progress.done}/{progress.total}{' '}
+          <progress value={progress.done} max={progress.total} />
+        </p>
+      )}
+      {error && <p className="warn">{error}</p>}
+      {summary && (
+        <p>
+          Done: <b>{summary.candidates} ball candidates</b> in {summary.frames} frames (
+          {(summary.candidates / summary.frames).toFixed(2)}/frame), {summary.blobs} person
+          blobs, {summary.width}x{summary.height}, segment {summary.start}–{summary.end} s, in{' '}
+          {summary.seconds.toFixed(1)} s ({(summary.frames / summary.seconds).toFixed(1)}{' '}
+          frames/s effective).{' '}
+          {summary.stored
+            ? 'Saved in this browser for the reconstruction phase.'
+            : 'Too large for browser storage: summary only, candidates not saved.'}
+        </p>
+      )}
+    </div>
   );
 }
