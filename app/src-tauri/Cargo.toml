@@ -16,3 +16,5 @@ ort = "=2.0.0-rc.9"
 # Pin ort-sys too: without a lockfile Cargo resolved a newer ort-sys
 # (rc.15) whose build script does not compile against its ureq.
 ort-sys = "=2.0.0-rc.9"
+ureq = { version = "2", features = ["tls"] }
+sha2 = "0.10"

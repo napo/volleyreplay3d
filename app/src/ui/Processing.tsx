@@ -9,7 +9,7 @@ import {
   type StepId,
   type StepState,
 } from '../core/project';
-import { platform, type ProjectInfo } from '../platform/platform';
+import { platform, type ModelStatus, type ProjectInfo } from '../platform/platform';
 
 // Processing screen (phase 3): open a match folder, see where the pipeline
 // stands, run the Python steps with a live log, resume after closing.
@@ -61,6 +61,8 @@ export default function Processing() {
   const [log, setLog] = useState<string[]>([]);
   const [running, setRunning] = useState<StepId | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [model, setModel] = useState<ModelStatus | null>(null);
+  const [downloading, setDownloading] = useState(false);
 
   const projectRef = useRef<ProjectState | null>(null);
   const dirRef = useRef(matchDir);
@@ -100,6 +102,19 @@ export default function Processing() {
     }
   };
 
+  const downloadModel = async () => {
+    setDownloading(true);
+    try {
+      const next = await platform.downloadModel(dirRef.current);
+      setModel(next);
+      appendLog(`[app] model downloaded and verified: ${next.path}`);
+    } catch (e) {
+      appendLog(`[app] model download failed: ${String(e)}`);
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   const openProject = async () => {
     const dir = matchDir.trim();
     if (!dir) return;
@@ -109,6 +124,7 @@ export default function Processing() {
     try {
       const found = await platform.projectInfo(dir);
       setInfo(found);
+      platform.modelStatus(dir).then(setModel).catch(() => setModel(null));
 
       const notes: string[] = [];
       if (!found.has_config) notes.push('No config.json in this folder — is it a match folder?');
@@ -319,6 +335,24 @@ export default function Processing() {
           Files: config.json {info.has_config ? '✓' : '—'} · calib.json{' '}
           {info.has_calib ? '✓' : '—'} · rallies.csv {info.has_rallies ? '✓' : '—'} ·
           numeri.json {info.has_numbers ? '✓' : '—'}
+        </p>
+      )}
+      {desktop && info && model && (
+        <p className="muted">
+          Person-detection model (YOLOX-s):{' '}
+          {model.present ? (
+            <>present in the match folder ✓</>
+          ) : (
+            <>
+              not downloaded yet. One click fetches it from the official Megvii
+              release ({(model.bytes / 1e6).toFixed(1)} MB, licence {model.licence}),
+              verifies its SHA-256, and saves it in the match folder. Nothing is
+              downloaded until you click.{' '}
+              <button disabled={downloading} onClick={downloadModel}>
+                {downloading ? 'Downloading…' : 'Download model'}
+              </button>
+            </>
+          )}
         </p>
       )}
       <table>

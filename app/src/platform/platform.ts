@@ -13,6 +13,15 @@ export interface ProjectInfo {
   app_state: string | null;
 }
 
+export interface ModelStatus {
+  present: boolean;
+  path: string;
+  url: string;
+  bytes: number;
+  sha256: string;
+  licence: string;
+}
+
 export interface Platform {
   kind: 'web' | 'desktop';
   /** Inspect a match folder on disk (desktop only). */
@@ -31,6 +40,10 @@ export interface Platform {
   ): Promise<{ ok: boolean; log: string }>;
   /** Cancel the running pipeline step; false when nothing was running. */
   cancelStep(): Promise<boolean>;
+  /** YOLOX model presence in the match folder (desktop only). */
+  modelStatus(matchDir: string): Promise<ModelStatus>;
+  /** Download the model after the coach's click; SHA-256 verified. */
+  downloadModel(matchDir: string): Promise<ModelStatus>;
   /** Probe a video file with ffmpeg (desktop only). */
   probeVideo(path: string): Promise<string>;
 }
@@ -85,5 +98,17 @@ export const platform: Platform = {
     if (!isTauri()) throw new Error('Video probing runs on the desktop app.');
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke('probe_video', { path });
+  },
+
+  async modelStatus(matchDir) {
+    if (!isTauri()) throw new Error(WEB_MSG);
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<ModelStatus>('model_status', { matchDir });
+  },
+
+  async downloadModel(matchDir) {
+    if (!isTauri()) throw new Error(WEB_MSG);
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<ModelStatus>('download_model', { matchDir });
   },
 };

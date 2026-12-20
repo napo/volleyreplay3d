@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod detect;
+mod model;
 
 use serde::Serialize;
 use std::io::{BufRead, BufReader};
@@ -236,7 +237,9 @@ fn main() {
             run_pipeline_step,
             cancel_pipeline_step,
             probe_video,
-            detect::detect_persons_at
+            detect::detect_persons_at,
+            model::model_status,
+            model::download_model
         ])
         .run(tauri::generate_context!())
         .expect("error while running VolleyReplay3D");
