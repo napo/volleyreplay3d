@@ -4,7 +4,10 @@ Status: chosen by napo 2026-12-20 ("Porting web completo").
 W1 pushed 2026-12-20 (54b5fdc, CI #12 green, app live at `/app/`):
 guided "New match" start, picked File shared into Calibration and
 Rallies, built app committed in `docs/app/`.
-W2 implemented locally 2026-12-20, awaiting napo's push approval:
+W2 pushed 2026-12-20 (40eb72e, CI #13 green).
+W3 implemented locally 2026-12-20, awaiting napo's push approval: pure TS detect module mirroring Rust (autoTiles/tileTensor/decode/NMS/jersey colour), onnxruntime-web 1.31.1 WASM, model one-click attempt + guided download-then-pick fallback — GitHub release assets send no CORS headers (verified: redirect to release-assets.githubusercontent.com, no Access-Control-Allow-Origin), so direct browser fetch is expected blocked; SHA-256 verified, cached in IndexedDB, results persisted in IndexedDB for W4. docs/app now also carries the 15 MB ORT WASM runtime (~3.8 MB gzip transfer; the git blob is paid once per ORT version, not per push). Alternative for napo's decision: commit the 36 MB model under docs/ so Pages serves it same-origin (one-click then truly works, repo grows). Parity vs desktop/Python boxes not yet measured.
+W3 threads (coi-serviceworker, added 2026-12-20 on napo's choice): Pages sends no COOP/COEP, so vendored coi-serviceworker v0.1.7 (MIT, app/public/coi-serviceworker.js, scope = /app/ only) registers a service worker adding those headers; first visit reloads once automatically (upstream sessionStorage loop guard, plus our own guarded reload when the cold-visit race leaves the page uncontrolled — measured headless). Web only: index.html skips it inside Tauri. Update behaviour: upstream install=skipWaiting, activate=clients.claim, no cache storage of its own (it only rewrites response headers), so deploys are not stuck behind a stale cache; when the SW file itself changes, upstream reloads once on updatefound. To update it, replace the vendored file with a newer upstream release. Thread budget: cross-origin isolated ? min(2, hardwareConcurrency) : 1, surfaced in the Processing summary/log. Measured headless (serve.mjs sends no COOP/COEP, so isolation came from the SW alone; rallies1.mp4 854x480, segment 34-37 s at 6 fps, 18 frames, 366 detections identical across configs): 2 threads 64.9 s (0.28 frames/s effective incl. extraction), 4 threads 97.0 s — oversubscription on this 1.5-shared-CPU VM, hence the cap of 2 like desktop ort. Earlier single-thread: 60 frames/218.1 s (0.28 frames/s) on 34-44 s. Speed remains the main W3 risk: a 26-min set at 6 fps would take hours in these headless conditions; real-browser/GPU numbers and WebGPU (jsep build, docs/app ~30.5 MB) remain to evaluate on napo's PC.
+W2 as implemented:
 pure TypeScript ball module (`app/src/core/ball.ts`, BGR24 frames,
 exact Rust/Python semantics), frame engine
 (`app/src/platform/frames.ts`, video+canvas seeking, RGBA->BGR24,
@@ -82,10 +85,9 @@ guided new-match flow.
   possible later without semantic change). Implemented locally,
   timing measured (see Status); acceptance vs Python counts/centroids
   on identical frames still open.
-- **W3 — players in browser (D5).** onnxruntime-web, one-click model
-  download with licence + SHA-256, tile/decode/NMS from core.
-  Acceptance: person boxes on demo frames match desktop/Python
-  (IoU ≥ 0.9), as in the D2 parity probe.
+- **W3 — players in browser (D5).** Implemented locally (see Status);
+  acceptance vs desktop/Python boxes (IoU ≥ 0.9) still open, speed is
+  the declared risk.
 - **W4 — reconstruction.** Port flight segmentation, fit/drag
   orchestration, rally candidates, player tracking/team assignment,
   touch inference and data.json export to TypeScript over the Rust

@@ -4,6 +4,44 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VolleyReplay3D</title>
+  <!--
+    Cross-origin isolation on GitHub Pages (which sends no COOP/COEP):
+    coi-serviceworker registers a service worker that adds those headers,
+    enabling SharedArrayBuffer and onnxruntime-web WASM threads. First
+    visit reloads once automatically (upstream guards against loops via
+    sessionStorage). Web only: skipped inside Tauri, whose webview needs
+    no service worker and must not get one. The file is vendored in
+    public/coi-serviceworker.js (v0.1.7, MIT); its scope is this folder
+    (Pages /app/), so it never touches the demo viewer at the site root.
+  -->
+  <script>
+    if (
+      (location.protocol === 'http:' || location.protocol === 'https:') &&
+      location.hostname !== 'tauri.localhost' &&
+      !('__TAURI_INTERNALS__' in window)
+    ) {
+      var coiScript = document.createElement('script');
+      coiScript.src = './coi-serviceworker.js';
+      document.head.appendChild(coiScript);
+      // Upstream reloads only if the registration is already active when
+      // register() resolves; on a cold first visit that race can leave
+      // the page uncontrolled and un-isolated until a manual reload
+      // (measured headless). Reload once ourselves when the worker is
+      // ready but isolation is still missing; sessionStorage guards
+      // against loops if isolation cannot be achieved.
+      if ('serviceWorker' in navigator && !window.crossOriginIsolated) {
+        navigator.serviceWorker.ready.then(function () {
+          if (
+            !window.crossOriginIsolated &&
+            !sessionStorage.getItem('vr3dCoiReloaded')
+          ) {
+            sessionStorage.setItem('vr3dCoiReloaded', '1');
+            location.reload();
+          }
+        });
+      }
+    }
+  </script>
 </head>
 <body>
   <div id="root"></div>

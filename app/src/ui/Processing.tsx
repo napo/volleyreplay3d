@@ -17,6 +17,11 @@ import {
   thresholdMap,
 } from '../core/ball';
 import { extractFrameStream, extractFrames, probeVideoFile } from '../platform/frames';
+import { frameTiles, medianJerseyColour } from '../core/detect';
+import {
+  MODEL_BYTES, MODEL_LICENCE, MODEL_SHA256, MODEL_URL, PLAYERS_KEY,
+  cacheModel, cachedModel, downloadModel, idbPut,
+} from '../platform/modelStore';
 
 // Processing screen (phase 3): open a match folder, see where the pipeline
 // stands, run the Python steps with a live log, resume after closing.
@@ -327,10 +332,11 @@ export default function Processing({ videoFile }: { videoFile: File | null }) {
       `}</style>
       <h2>Processing</h2>
       {!desktop && <WebBall videoFile={videoFile} appendLog={appendLog} />}
+      {!desktop && <WebPlayers videoFile={videoFile} appendLog={appendLog} />}
       {!desktop && (
         <p className="warn">
           The full pipeline still runs on the desktop app, where Python can read
-          and write the match folder. On the web, ball candidates (above),
+          and write the match folder. On the web, ball candidates and player detection (above),
           calibration, rally marking, jersey numbers and the 3D replay work
           locally; the steps below are listed for reference.
         </p>
@@ -649,6 +655,243 @@ function WebBall({
           {summary.stored
             ? 'Saved in this browser for the reconstruction phase.'
             : 'Too large for browser storage: summary only, candidates not saved.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface PlayersSummary {
+  threads: number;
+  isolated: boolean;
+  frames: number;
+  persons: number;
+  seconds: number;
+  width: number;
+  height: number;
+  start: number;
+  end: number;
+  stored: boolean;
+}
+
+/**
+ * W3 browser player detection: YOLOX-s via onnxruntime-web (WASM
+ * threads when coi-serviceworker isolation is active, else 1 thread),
+ * 6 fps like pipeline step 5,
+ * median jersey colour per box. The model is never bundled or fetched
+ * silently: source/size/licence are shown, download is one click, and
+ * because GitHub release assets send no CORS headers the guided
+ * download-then-pick route is offered alongside. Bytes are SHA-256
+ * verified and cached in IndexedDB; results persist there for W4.
+ */
+function WebPlayers({
+  videoFile,
+  appendLog,
+}: {
+  videoFile: File | null;
+  appendLog: (line: string) => void;
+}) {
+  const rally = firstRallyWindow();
+  const [start, setStart] = useState(rally ? String(Math.round(rally.start)) : '0');
+  const [end, setEnd] = useState(rally ? String(Math.round(rally.end)) : '60');
+  const [modelReady, setModelReady] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState('');
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [summary, setSummary] = useState<PlayersSummary | null>(null);
+  const [error, setError] = useState('');
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    cachedModel().then((m) => setModelReady(!!m)).catch(() => setModelReady(false));
+  }, []);
+
+  const tryDownload = async () => {
+    setBusy('download');
+    setError('');
+    try {
+      await downloadModel((received, total) =>
+        setProgress({ done: received, total }),
+      );
+      setModelReady(true);
+      appendLog('[web] YOLOX model downloaded, SHA-256 verified, cached in this browser.');
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy('');
+      setProgress(null);
+    }
+  };
+
+  const pickModel = async (file: File) => {
+    setBusy('verify');
+    setError('');
+    try {
+      await cacheModel(await file.arrayBuffer());
+      setModelReady(true);
+      appendLog('[web] YOLOX model verified (SHA-256) and cached in this browser.');
+    } catch (e) {
+      setError(String(e instanceof Error ? e.message : e));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const run = async () => {
+    if (!videoFile || busy) return;
+    const t0 = Math.max(0, Number(start) || 0);
+    const t1 = Math.max(t0 + 0.1, Number(end) || t0 + 60);
+    setError('');
+    setSummary(null);
+    setBusy('detect');
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const started = performance.now();
+    try {
+      const bytes = await cachedModel();
+      if (!bytes) throw new Error('Model not cached yet — download or pick it first.');
+      const { loadSession, detectPersonsInFrame, currentThreadInfo } =
+        await import('../platform/detectWeb');
+      const threadState = currentThreadInfo();
+      const session = await loadSession(bytes);
+      const fps = 6; // pipeline step 5: every 5th frame at 30 fps
+      const count = Math.max(1, Math.round((t1 - t0) * fps));
+      const times = Array.from({ length: count }, (_, i) => t0 + i / fps);
+      setProgress({ done: 0, total: count });
+      const perFrame: { t: number; boxes: number[][]; cols: number[][] }[] = [];
+      let persons = 0;
+      let width = 0;
+      let height = 0;
+      let done = 0;
+      for await (const item of extractFrameStream(videoFile, times, { signal: abort.signal })) {
+        width = item.width;
+        height = item.height;
+        const boxes = await detectPersonsInFrame(
+          session, item.frame, item.width, item.height, frameTiles(item.width, item.height),
+        );
+        persons += boxes.length;
+        const r2 = (v: number) => Math.round(v * 100) / 100;
+        perFrame.push({
+          t: r2(item.time),
+          boxes: boxes.map((b) => [r2(b.x0), r2(b.y0), r2(b.x1), r2(b.y1), Math.round(b.score * 1000) / 1000]),
+          cols: boxes.map((b) =>
+            medianJerseyColour(item.frame, item.width, item.height, b).map(r2),
+          ),
+        });
+        done++;
+        setProgress({ done, total: count });
+        await new Promise((r) => setTimeout(r, 0)); // paint + Cancel
+      }
+      const seconds = (performance.now() - started) / 1000;
+      let stored = true;
+      try {
+        await idbPut(PLAYERS_KEY, {
+          videoName: videoFile.name, start: t0, end: t1, fps, width, height, frames: perFrame,
+        });
+      } catch {
+        stored = false; // IndexedDB quota: summary only, declared below
+      }
+      setSummary({
+        threads: threadState.threads,
+        isolated: threadState.isolated,
+        frames: count, persons, seconds, width, height, start: t0, end: t1, stored,
+      });
+      appendLog(
+        `[web] persons: ${persons} in ${count} frames (${(persons / count).toFixed(2)}/frame) ` +
+          `at 6 fps, ${seconds.toFixed(1)} s (${(count / seconds).toFixed(2)} frames/s effective), ` +
+          `${threadState.threads} WASM thread(s), cross-origin isolated: ${threadState.isolated}`,
+      );
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'AbortError') {
+        appendLog('[web] player detection cancelled.');
+        setError('Cancelled.');
+      } else {
+        setError(String(e instanceof Error ? e.message : e));
+        appendLog(`[web] player detection failed: ${String(e)}`);
+      }
+    } finally {
+      setBusy('');
+      setProgress(null);
+      abortRef.current = null;
+    }
+  };
+
+  if (!videoFile) return null; // WebBall already explains picking a video
+  return (
+    <div>
+      <p className="muted">
+        Player detection in the browser (W3) on <code>{videoFile.name}</code>: YOLOX-s
+        person model at 6 fps, same tiles/decode/NMS and jersey colours as the desktop
+        pipeline. WASM threads run when this page is cross-origin isolated (a service
+        worker adds the headers GitHub Pages cannot; first visit reloads once),
+        otherwise it falls back to one thread — either way expect well under real time.
+      </p>
+      {modelReady === false && (
+        <div>
+          <p className="muted">
+            The model is not in this browser yet. It is the official Megvii YOLOX-s
+            file, {(MODEL_BYTES / 1e6).toFixed(1)} MB, licence {MODEL_LICENCE}, from{' '}
+            <code>{MODEL_URL}</code>. Nothing downloads until you click; the file is
+            verified against SHA-256 <code>{MODEL_SHA256.slice(0, 12)}…</code> and
+            cached in this browser for every match. GitHub usually blocks direct
+            browser downloads of release files, so the guided route may be needed:
+            download the file from the link, then pick it here.
+          </p>
+          <div className="bar">
+            <button disabled={!!busy} onClick={tryDownload}>
+              {busy === 'download' ? 'Downloading…' : 'Download model (one click)'}
+            </button>
+            <a href={MODEL_URL} target="_blank" rel="noreferrer">
+              Official download link
+            </a>
+            <label className="muted">
+              Pick downloaded yolox_s.onnx{' '}
+              <input
+                type="file"
+                accept=".onnx"
+                disabled={!!busy}
+                onChange={(e) => e.target.files?.[0] && pickModel(e.target.files[0])}
+              />
+            </label>
+          </div>
+        </div>
+      )}
+      {modelReady && (
+        <div className="bar">
+          <span className="muted">from</span>
+          <input type="text" style={{ flex: '0 1 80px' }} value={start}
+            disabled={!!busy} onChange={(e) => setStart(e.target.value)} />
+          <span className="muted">to</span>
+          <input type="text" style={{ flex: '0 1 80px' }} value={end}
+            disabled={!!busy} onChange={(e) => setEnd(e.target.value)} />
+          <span className="muted">s</span>
+          <button disabled={!!busy} onClick={run}>
+            {busy === 'detect' ? 'Detecting…' : 'Detect persons (browser)'}
+          </button>
+          {busy === 'detect' && (
+            <button onClick={() => abortRef.current?.abort()}>Cancel</button>
+          )}
+          <span className="muted">model cached ✓</span>
+        </div>
+      )}
+      {progress && (
+        <p className="muted">
+          {busy === 'download' ? 'downloading model' : 'detecting persons'}:{' '}
+          {progress.done}/{progress.total}{' '}
+          <progress value={progress.done} max={progress.total} />
+        </p>
+      )}
+      {error && <p className="warn">{error}</p>}
+      {summary && (
+        <p>
+          Done: <b>{summary.persons} person detections</b> in {summary.frames} frames (
+          {(summary.persons / summary.frames).toFixed(2)}/frame) at 6 fps,{' '}
+          {summary.width}x{summary.height}, segment {summary.start}–{summary.end} s, in{' '}
+          {summary.seconds.toFixed(1)} s ({(summary.frames / summary.seconds).toFixed(2)}{' '}
+          frames/s effective, {summary.threads} WASM thread(s), cross-origin isolated:{' '}
+          {summary.isolated ? 'yes' : 'no'}).{' '}
+          {summary.stored
+            ? 'Boxes and jersey colours saved in this browser for the reconstruction phase.'
+            : 'Too large for browser storage: summary only, detections not saved.'}
         </p>
       )}
     </div>
