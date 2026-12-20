@@ -1,6 +1,6 @@
 [package]
 name = "volleyreplay3d-core"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Geometry and ball-flight physics core for VolleyReplay3D (native + WebAssembly)"
 
