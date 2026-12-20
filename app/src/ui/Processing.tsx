@@ -1,3 +1,4 @@
+import { plainError } from '../core/flow';
 import { useEffect, useRef, useState } from 'react';
 import {
   STEPS,
@@ -601,9 +602,9 @@ function WebBall({
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') {
         appendLog('[web] ball candidates cancelled.');
-        setError('Cancelled.');
+        setError(plainError('Cancelled.'));
       } else {
-        setError(String(e instanceof Error ? e.message : e));
+        setError(plainError(String(e instanceof Error ? e.message : e)));
         appendLog(`[web] ball candidates failed: ${String(e)}`);
       }
     } finally {
@@ -720,7 +721,7 @@ function WebPlayers({
       setModelReady(true);
       appendLog('[web] YOLOX model downloaded, SHA-256 verified, cached in this browser.');
     } catch (e) {
-      setError(String(e instanceof Error ? e.message : e));
+      setError(plainError(String(e instanceof Error ? e.message : e)));
     } finally {
       setBusy('');
       setProgress(null);
@@ -735,7 +736,7 @@ function WebPlayers({
       setModelReady(true);
       appendLog('[web] YOLOX model verified (SHA-256) and cached in this browser.');
     } catch (e) {
-      setError(String(e instanceof Error ? e.message : e));
+      setError(plainError(String(e instanceof Error ? e.message : e)));
     } finally {
       setBusy('');
     }
@@ -808,9 +809,9 @@ function WebPlayers({
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') {
         appendLog('[web] player detection cancelled.');
-        setError('Cancelled.');
+        setError(plainError('Cancelled.'));
       } else {
-        setError(String(e instanceof Error ? e.message : e));
+        setError(plainError(String(e instanceof Error ? e.message : e)));
         appendLog(`[web] player detection failed: ${String(e)}`);
       }
     } finally {
@@ -1046,7 +1047,7 @@ function WebRecon({
       );
     } catch (e) {
       const message = String(e instanceof Error ? e.message : e);
-      setError(message);
+      setError(plainError(message));
       appendLog(`[web] reconstruction failed: ${message}`);
     } finally {
       setBusy(false);

@@ -15,6 +15,9 @@ import Rallies from './Rallies';
 import Numbers from './Numbers';
 import Replay from './Replay';
 import Processing from './Processing';
+import Publish from './Publish';
+import { computeFlow, type FlowPresence } from '../core/flow';
+import { idbGet } from '../platform/modelStore';
 
 // One interface for web and desktop. Phase 1: calibration, rallies and
 // numbers screens inside the app, reading/writing the same files as the
@@ -39,6 +42,42 @@ type ScreenId = (typeof SCREENS)[number]['id'];
 export default function App() {
   const [screen, setScreen] = useState<ScreenId>('projects');
   const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [presence, setPresence] = useState<FlowPresence>({
+    projectSaved: false, videoLoaded: false, calibration: false,
+    rallies: false, ballCandidates: false, playerDetections: false,
+    reconstruction: false,
+  });
+  // W6 friend flow: read saved-step presence from browser storage so
+  // the checklist is truthful after a reload (video re-pick included).
+  useEffect(() => {
+    let alive = true;
+    const has = (key: string) => {
+      try { return localStorage.getItem(key) !== null; } catch { return false; }
+    };
+    const ralliesSaved = (() => {
+      try {
+        const r = JSON.parse(localStorage.getItem('vr3d-rallies') || 'null');
+        return Array.isArray(r?.rows) && r.rows.some((row: any) => row.start !== null);
+      } catch { return false; }
+    })();
+    Promise.all([
+      idbGet('vr3d-players').catch(() => null),
+      idbGet('vr3d-reconstruction').catch(() => null),
+    ]).then(([players, reconstruction]) => {
+      if (!alive) return;
+      setPresence({
+        projectSaved: has(NEW_MATCH_STORAGE_KEY),
+        videoLoaded: videoFile !== null,
+        calibration: has('vr3d-calib'),
+        rallies: ralliesSaved,
+        ballCandidates: has('vr3d-ball-candidates'),
+        playerDetections: players !== null,
+        reconstruction: reconstruction !== null,
+      });
+    });
+    return () => { alive = false; };
+  }, [screen, videoFile]);
+  const flow = computeFlow(presence);
   return (
     <div className="layout">
       <aside>
@@ -53,6 +92,20 @@ export default function App() {
             </button>
           ))}
         </nav>
+        <div className="flow-checklist">
+          <h2>Your match, step by step</h2>
+          <ol>
+            {flow.steps.map((step) => (
+              <li key={step.id} className={step.done ? 'done' : step === flow.next ? 'next' : ''}>
+                <button onClick={() => setScreen(step.screen as ScreenId)}>
+                  {step.done ? '✓ ' : step === flow.next ? '→ ' : '· '}
+                  {step.label}
+                </button>
+              </li>
+            ))}
+          </ol>
+          {flow.next && <p className="flow-hint">Next: {flow.next.hint}</p>}
+        </div>
       </aside>
       <main>
         {screen === 'projects' && (
@@ -67,14 +120,7 @@ export default function App() {
         {screen === 'rallies' && <Rallies videoFile={videoFile} />}
         {screen === 'numbers' && <Numbers />}
         {screen === 'replay' && <Replay videoFile={videoFile} onVideoFile={setVideoFile} />}
-        {screen === 'publish' && (
-          <section>
-            <h2>{SCREENS.find((s) => s.id === screen)?.title}</h2>
-            <p>
-              This screen lands in the next phase (see APP.md).
-            </p>
-          </section>
-        )}
+        {screen === 'publish' && <Publish videoFile={videoFile} />}
       </main>
     </div>
   );
@@ -193,15 +239,17 @@ function Projects({
           <code>calib.json</code> and <code>rallies.csv</code> in one folder, next to the video.
         </li>
       </ol>
-      <p className="warn">
-        Honest limits, today: calibration, rally marking, jersey numbers, ball
-        candidates, player detection and reconstruction all run in your browser
-        (W2-W4 in WEB.md), and the result opens in the 3D replay — but processing
-        is well under real time, so work on segments, not a whole set at once.
-        The 3D replay plays synced with your own video file (W5); optional
-        per-rally clips can be cut in the browser. Only videos your browser can decode
-        work here (MP4/H.264, WebM).
-      </p>
+      <div className="limits">
+        <h3>Honest limits — read before you start</h3>
+        <ul>
+          <li><b>One fixed camera.</b> The camera must not move during the match; a phone on a tripod behind the court works, a panning broadcast does not.</li>
+          <li><b>Processing is slow.</b> Everything runs in your browser, well under real time (player detection is the slowest step). Start with one rally or a short segment, not a whole set; progress and cancel are always shown, and finished steps stay saved after a reload.</li>
+          <li><b>Formats:</b> only videos your browser can decode (MP4/H.264, WebM). Most phone recordings are fine.</li>
+          <li><b>Observed vs estimated:</b> the 3D result distinguishes what was actually detected from what was reconstructed between detections, with a quality percentage per rally. Touch types and statistics evaluations are inferred and can be wrong; blocks are often missed.</li>
+          <li><b>Jersey numbers are not read automatically.</b> Confirm them yourself on the Jersey numbers screen, or exports use declared placeholder numbers.</li>
+          <li><b>Your video stays here.</b> Nothing is uploaded. After a reload you pick the same file again — the project, calibration, rallies and results are remembered, the video bytes are not stored.</li>
+        </ul>
+      </div>
 
       <div className="pick">
         <label>
