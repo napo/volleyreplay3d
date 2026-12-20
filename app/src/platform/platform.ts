@@ -22,6 +22,14 @@ export interface ModelStatus {
   licence: string;
 }
 
+export interface PersonBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  score: number;
+}
+
 export interface Platform {
   kind: 'web' | 'desktop';
   /** Inspect a match folder on disk (desktop only). */
@@ -44,6 +52,8 @@ export interface Platform {
   modelStatus(matchDir: string): Promise<ModelStatus>;
   /** Download the model after the coach's click; SHA-256 verified. */
   downloadModel(matchDir: string): Promise<ModelStatus>;
+  /** Parity probe: Rust YOLOX detection at one match instant. */
+  detectPersons(matchDir: string, matchTime: number): Promise<PersonBox[]>;
   /** Probe a video file with ffmpeg (desktop only). */
   probeVideo(path: string): Promise<string>;
 }
@@ -98,6 +108,12 @@ export const platform: Platform = {
     if (!isTauri()) throw new Error('Video probing runs on the desktop app.');
     const { invoke } = await import('@tauri-apps/api/core');
     return invoke('probe_video', { path });
+  },
+
+  async detectPersons(matchDir, matchTime) {
+    if (!isTauri()) throw new Error(WEB_MSG);
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<PersonBox[]>('detect_persons_at', { matchDir, matchTime });
   },
 
   async modelStatus(matchDir) {

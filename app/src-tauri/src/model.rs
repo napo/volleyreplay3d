@@ -30,8 +30,20 @@ pub struct ModelStatus {
     pub licence: &'static str,
 }
 
+/// Where the detector looks: config.json `detector_model` resolved
+/// against the match folder (same rule as pipeline cfg.py), else
+/// `yolox_s.onnx` in the match folder.
 fn model_path(match_dir: &str) -> PathBuf {
-    PathBuf::from(match_dir).join(MODEL_FILE)
+    let dir = PathBuf::from(match_dir);
+    if let Ok(text) = std::fs::read_to_string(dir.join("config.json")) {
+        if let Ok(config) = serde_json::from_str::<serde_json::Value>(&text) {
+            if let Some(rel) = config.get("detector_model").and_then(|v| v.as_str()) {
+                let path = PathBuf::from(rel);
+                return if path.is_absolute() { path } else { dir.join(path) };
+            }
+        }
+    }
+    dir.join(MODEL_FILE)
 }
 
 #[tauri::command]
@@ -60,7 +72,10 @@ pub fn download_model(match_dir: String) -> Result<ModelStatus, String> {
     if dest.is_file() {
         return Ok(model_status(match_dir));
     }
-    let part = dir.join(format!("{MODEL_FILE}.part"));
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let part = dest.with_extension("onnx.part");
     let response = ureq::get(MODEL_URL)
         .call()
         .map_err(|e| format!("Download failed: {e}"))?;

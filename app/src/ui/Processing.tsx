@@ -63,6 +63,8 @@ export default function Processing() {
   const [elapsed, setElapsed] = useState(0);
   const [model, setModel] = useState<ModelStatus | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [probeTime, setProbeTime] = useState('300');
+  const [probing, setProbing] = useState(false);
 
   const projectRef = useRef<ProjectState | null>(null);
   const dirRef = useRef(matchDir);
@@ -112,6 +114,25 @@ export default function Processing() {
       appendLog(`[app] model download failed: ${String(e)}`);
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const probe = async () => {
+    const t = Number(probeTime);
+    if (!Number.isFinite(t)) return;
+    setProbing(true);
+    try {
+      const boxes = await platform.detectPersons(dirRef.current, t);
+      appendLog(`[probe] Rust detection at match time ${t}s: ${boxes.length} persons`);
+      for (const b of boxes) {
+        appendLog(
+          `[probe]   ${b.x0.toFixed(1)} ${b.y0.toFixed(1)} ${b.x1.toFixed(1)} ${b.y1.toFixed(1)} ${b.score.toFixed(3)}`,
+        );
+      }
+    } catch (e) {
+      appendLog(`[probe] failed: ${String(e)}`);
+    } finally {
+      setProbing(false);
     }
   };
 
@@ -354,6 +375,20 @@ export default function Processing() {
             </>
           )}
         </p>
+      )}
+      {desktop && info && model?.present && (
+        <div className="bar">
+          <span className="muted">Parity probe at match time (s):</span>
+          <input
+            type="text"
+            style={{ flex: '0 1 110px' }}
+            value={probeTime}
+            onChange={(e) => setProbeTime(e.target.value)}
+          />
+          <button disabled={probing} onClick={probe}>
+            {probing ? 'Detecting…' : 'Detect persons (Rust)'}
+          </button>
+        </div>
       )}
       <table>
         <tbody>
